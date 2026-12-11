@@ -1,0 +1,37 @@
+BasedOnStyle: LLVM
+Language: Cpp
+
+AccessModifierOffset: -8
+AllowShortCaseExpressionOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortFunctionsOnASingleLine:
+  Empty: true
+  Inline: false
+  Other: false
+BreakAfterAttributes: Always
+BreakAfterOpenBracketBracedList: true
+BreakBeforeBraces: Allman
+BreakBeforeCloseBracketBracedList: true
+BreakTemplateDeclarations: Yes
+ColumnLimit: 120
+ContinuationIndentWidth: 8
+DerivePointerAlignment: false
+IndentPPDirectives: AfterHash
+IndentWidth: 8
+InsertNewlineAtEOF: true
+LambdaBodyIndentation: OuterScope
+LineEnding: LF
+NamespaceIndentation: All
+PackArguments:
+  BinPack: OnePerLine
+  BreakAfter: 0
+PackConstructorInitializers: NextLine
+PackParameters:
+  BinPack: OnePerLine
+  BreakAfter: 0
+PointerAlignment: Left
+RemoveEmptyLinesInUnwrappedLines: true
+RemoveSemicolon: true
+Standard: c++23
+TabWidth: 8
+UseTab: AlignWithSpaces
