@@ -1,4 +1,4 @@
-// gl6: loading a BMP image
+// gl4: loading a BMP image
 
 #include <cstddef>
 
@@ -146,7 +146,7 @@ public:
 
 		// initialize mostly OpenGL
 
-		SDL_Surface* pImage{SDL_LoadBMP("brick.bmp")};
+		SDL_Surface* pImage{SDL_LoadBMP("resources/brick.bmp")};
 		if (!pImage)
 		{
 			SDL_GL_DestroyContext(_context);

@@ -1,4 +1,4 @@
-// gl4: color change using uniform buffer
+// gl2: color change using uniform buffer
 
 #include <cmath>
 #include <cstddef>

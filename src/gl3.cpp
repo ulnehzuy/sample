@@ -1,4 +1,4 @@
-// gl5: color gradient using vertex buffer
+// gl3: color gradient using vertex buffer
 
 #include <cstddef>
 

@@ -1,4 +1,4 @@
-// gl7: sampling multiple textures
+// gl5: sampling multiple textures
 
 #include <cstddef>
 
@@ -170,8 +170,8 @@ public:
 
 		// initialize mostly OpenGL
 
-		const auto pBrick{LoadBmpImage("data/brick.bmp")};
-		const auto pGraffiti{LoadBmpImage("data/graffiti.bmp")};
+		const auto pBrick{LoadBmpImage("resources/brick.bmp")};
+		const auto pGraffiti{LoadBmpImage("resources/graffiti.bmp")};
 		if (!pBrick || !pGraffiti)
 		{
 			SDL_GL_DestroyContext(_context);

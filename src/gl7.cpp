@@ -1,4 +1,4 @@
-// gl9: rotating a plane in 3D
+// gl7: rotating a plane in 3D
 
 #include <cstddef>
 
@@ -184,8 +184,8 @@ public:
 
 		// initialize mostly OpenGL
 
-		const auto pBrick{LoadBmpImage("data/brick.bmp")};
-		const auto pGraffiti{LoadBmpImage("data/graffiti.bmp")};
+		const auto pBrick{LoadBmpImage("resources/brick.bmp")};
+		const auto pGraffiti{LoadBmpImage("resources/graffiti.bmp")};
 		if (!pBrick || !pGraffiti)
 		{
 			SDL_GL_DestroyContext(_context);

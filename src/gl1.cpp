@@ -1,4 +1,4 @@
-// gl2: drawing a triangle
+// gl1: drawing a triangle
 
 #include <cstddef>
 
