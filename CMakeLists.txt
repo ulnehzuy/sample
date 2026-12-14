@@ -29,6 +29,7 @@ sample_add(gl5 OpenGL::GL)
 sample_add(gl6 OpenGL::GL)
 sample_add(gl7 OpenGL::GL)
 sample_add(gl8 OpenGL::GL)
+sample_add(gl9 OpenGL::GL)
 
 sample_add(vk2026 Vulkan::Headers)
 
