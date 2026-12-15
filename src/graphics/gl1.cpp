@@ -14,8 +14,8 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
-#define GL_SILENCE_DEPRECATION
-#include <OpenGL/gl3.h>
+#define GLAD_GL_IMPLEMENTATION
+#include <glad/gl.h>
 
 #define LOG(...) std::println(std::cerr, __VA_ARGS__)
 
@@ -134,6 +134,14 @@ public:
 		SDL_GL_SetSwapInterval(1);
 
 		// initialize OpenGL
+
+		if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
+		{
+			SDL_GL_DestroyContext(_context);
+			SDL_DestroyWindow(_pWindow);
+			SDL_Quit();
+			throw std::runtime_error{"gladLoadGL"};
+		}
 
 		const GLuint vertexShader{glCreateShader(GL_VERTEX_SHADER)};
 		const char* pVertexShaderSource{VertexShaderSource.data()};

@@ -23,12 +23,8 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
-#ifdef __APPLE__
-#	define GL_SILENCE_DEPRECATION
-#	include <OpenGL/gl3.h>
-#else
-#	include <GL/gl.h>
-#endif
+#define GLAD_GL_IMPLEMENTATION
+#include <glad/gl.h>
 
 class GObject final
 {
@@ -518,6 +514,14 @@ public:
 
 		SDL_GL_MakeCurrent(_pWindow, _context);
 		SDL_GL_SetSwapInterval(1);
+
+		if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
+		{
+			SDL_GL_DestroyContext(_context);
+			SDL_DestroyWindow(_pWindow);
+			SDL_Quit();
+			throw std::runtime_error{"gladLoadGL"};
+		}
 
 		glEnable(GL_DEPTH_TEST);
 

@@ -2,38 +2,43 @@ cmake_minimum_required(VERSION 4.0)
 
 project(sample CXX)
 
-set(CMAKE_CXX_EXTENSIONS OFF)
+option(SAMPLE_BUILD_GRAPHICS "build samples under src/graphics" ON)
 
-find_package(SDL3 REQUIRED CONFIG)
+if(SAMPLE_BUILD_GRAPHICS)
+	find_package(SDL3 REQUIRED CONFIG)
 
-find_package(OpenGL REQUIRED)
-find_package(Vulkan REQUIRED)
+	add_executable(gl1 src/graphics/gl1.cpp)
+	add_executable(gl2 src/graphics/gl2.cpp)
+	add_executable(gl3 src/graphics/gl3.cpp)
+	add_executable(gl4 src/graphics/gl4.cpp)
+	add_executable(gl5 src/graphics/gl5.cpp)
+	add_executable(gl6 src/graphics/gl6.cpp)
+	add_executable(gl7 src/graphics/gl7.cpp)
+	add_executable(gl8 src/graphics/gl8.cpp)
+	add_executable(gl9 src/graphics/gl9.cpp)
+	add_executable(vk2026 EXCLUDE_FROM_ALL src/graphics/vk2026.cpp)
 
-function(sample_add name dependency)
-	add_executable(${name} src/${name}.cpp)
+	target_compile_features(gl1 PRIVATE cxx_std_23)
+	target_compile_features(gl2 PRIVATE cxx_std_23)
+	target_compile_features(gl3 PRIVATE cxx_std_23)
+	target_compile_features(gl4 PRIVATE cxx_std_23)
+	target_compile_features(gl5 PRIVATE cxx_std_23)
+	target_compile_features(gl6 PRIVATE cxx_std_23)
+	target_compile_features(gl7 PRIVATE cxx_std_23)
+	target_compile_features(gl8 PRIVATE cxx_std_23)
+	target_compile_features(gl9 PRIVATE cxx_std_23)
+	target_compile_features(vk2026 PRIVATE cxx_std_23)
 
-	target_compile_features(${name} PRIVATE cxx_std_23)
-	target_include_directories(${name} PRIVATE src)
-	target_link_libraries(${name} PRIVATE
-		SDL3::SDL3
-		${dependency}
-	)
-endfunction()
+	target_link_libraries(gl1 PRIVATE SDL3::SDL3)
+	target_link_libraries(gl2 PRIVATE SDL3::SDL3)
+	target_link_libraries(gl3 PRIVATE SDL3::SDL3)
+	target_link_libraries(gl4 PRIVATE SDL3::SDL3)
+	target_link_libraries(gl5 PRIVATE SDL3::SDL3)
+	target_link_libraries(gl6 PRIVATE SDL3::SDL3)
+	target_link_libraries(gl7 PRIVATE SDL3::SDL3)
+	target_link_libraries(gl8 PRIVATE SDL3::SDL3)
+	target_link_libraries(gl9 PRIVATE SDL3::SDL3)
+	target_link_libraries(vk2026 PRIVATE SDL3::SDL3)
+endif()
 
-# OpenGL::OpenGL does not exist, somehow
-sample_add(gl1 OpenGL::GL)
-sample_add(gl2 OpenGL::GL)
-sample_add(gl3 OpenGL::GL)
-sample_add(gl4 OpenGL::GL)
-sample_add(gl5 OpenGL::GL)
-sample_add(gl6 OpenGL::GL)
-sample_add(gl7 OpenGL::GL)
-sample_add(gl8 OpenGL::GL)
-sample_add(gl9 OpenGL::GL)
-
-sample_add(vk2026 Vulkan::Headers)
-
-# TODO: this sample is yet to be finished
-set_target_properties(vk2026 PROPERTIES
-	EXCLUDE_FROM_ALL ON
-)
+include_directories(SYSTEM extern)

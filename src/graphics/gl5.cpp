@@ -1,4 +1,4 @@
-// gl4: loading a BMP image
+// gl5: sampling multiple textures
 
 #include <cstddef>
 
@@ -14,13 +14,21 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
-#define GL_SILENCE_DEPRECATION
-#include <OpenGL/gl3.h>
+#define GLAD_GL_IMPLEMENTATION
+#include <glad/gl.h>
 
 #define LOG(...) std::println(std::cerr, __VA_ARGS__)
 
 class Gl final
 {
+	struct SdlDelete final
+	{
+		void operator()(SDL_Surface* pSurface) const noexcept
+		{
+			SDL_DestroySurface(pSurface);
+		}
+	};
+
 	static constexpr auto VertexData{std::to_array<GLfloat>({
 		+0.5f, +0.5f, 0.0f, 1.0f, 1.0f, // top-right
 		+0.5f, -0.5f, 0.0f, 1.0f, 0.0f, // bottom-right
@@ -56,10 +64,11 @@ class Gl final
 		#version 410 core
 		out vec4 OutColor;
 		in vec2 Uv;
-		uniform sampler2D Texture;
+		uniform sampler2D TextureBrick;
+		uniform sampler2D TextureGraffiti;
 		void main()
 		{
-			OutColor = texture(Texture, Uv);
+			OutColor = mix(texture(TextureBrick, Uv), texture(TextureGraffiti, Uv), 0.5);
 		}
 		)"
 	};
@@ -67,7 +76,8 @@ class Gl final
 	SDL_Window* _pWindow{nullptr};
 	SDL_GLContext _context{nullptr};
 	GLuint _program{};
-	GLuint _texture{};
+	GLuint _textureBrick{};
+	GLuint _textureGraffiti{};
 	GLuint _vertexArray{};
 	GLuint _vertexBuffer{};
 	GLuint _elementBuffer{};
@@ -114,6 +124,20 @@ class Gl final
 		}
 	}
 
+	[[nodiscard]]
+	static std::unique_ptr<SDL_Surface, SdlDelete> LoadBmpImage(const char* pPath)
+	{
+		SDL_Surface* pImage{SDL_LoadBMP(pPath)};
+		if (pImage)
+		{
+			SDL_Surface* pConverted{SDL_ConvertSurface(pImage, SDL_PIXELFORMAT_RGBA32)};
+			SDL_DestroySurface(pImage);
+			if (pConverted && SDL_FlipSurface(pConverted, SDL_FLIP_VERTICAL))
+				return std::unique_ptr<SDL_Surface, SdlDelete>{pConverted};
+		}
+		return nullptr;
+	}
+
 public:
 	Gl()
 	{
@@ -146,23 +170,22 @@ public:
 
 		// initialize mostly OpenGL
 
-		SDL_Surface* pImage{SDL_LoadBMP("resources/brick.bmp")};
-		if (!pImage)
+		if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
 		{
 			SDL_GL_DestroyContext(_context);
 			SDL_DestroyWindow(_pWindow);
 			SDL_Quit();
-			throw std::runtime_error{std::format("SDL_LoadBMP - {}", SDL_GetError())};
+			throw std::runtime_error{"gladLoadGL"};
 		}
 
-		SDL_Surface* pSurface{SDL_ConvertSurface(pImage, SDL_PIXELFORMAT_RGBA32)};
-		if (!pSurface)
+		const auto pBrick{LoadBmpImage("resources/brick.bmp")};
+		const auto pGraffiti{LoadBmpImage("resources/graffiti.bmp")};
+		if (!pBrick || !pGraffiti)
 		{
-			SDL_DestroySurface(pImage);
 			SDL_GL_DestroyContext(_context);
 			SDL_DestroyWindow(_pWindow);
 			SDL_Quit();
-			throw std::runtime_error{std::format("SDL_ConvertSurface - {}", SDL_GetError())};
+			throw std::runtime_error{std::format("LoadBmpImage - {}", SDL_GetError())};
 		}
 
 		glActiveTexture(GL_TEXTURE0);
@@ -172,21 +195,31 @@ public:
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
-		glGenTextures(1, &_texture);
-		glBindTexture(GL_TEXTURE_2D, _texture);
+		glGenTextures(1, &_textureBrick);
+		glBindTexture(GL_TEXTURE_2D, _textureBrick);
+		glTexImage2D(
+			GL_TEXTURE_2D, 0, GL_RGBA, pBrick->w, pBrick->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pBrick->pixels);
+		glGenerateMipmap(GL_TEXTURE_2D);
+
+		glActiveTexture(GL_TEXTURE1);
+
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+		glGenTextures(1, &_textureGraffiti);
+		glBindTexture(GL_TEXTURE_2D, _textureGraffiti);
 		glTexImage2D(GL_TEXTURE_2D,
 		             0,
 		             GL_RGBA,
-		             pSurface->w,
-		             pSurface->h,
+		             pGraffiti->w,
+		             pGraffiti->h,
 		             0,
 		             GL_RGBA,
 		             GL_UNSIGNED_BYTE,
-		             pSurface->pixels);
+		             pGraffiti->pixels);
 		glGenerateMipmap(GL_TEXTURE_2D);
-
-		SDL_DestroySurface(pSurface);
-		SDL_DestroySurface(pImage);
 
 		const GLuint vertexShader{glCreateShader(GL_VERTEX_SHADER)};
 		const char* pVertexShaderSource{VertexShaderSource.data()};
@@ -261,7 +294,12 @@ public:
 			glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
 			glUseProgram(_program);
-			glBindTexture(GL_TEXTURE_2D, _texture);
+			glUniform1i(glGetUniformLocation(_program, "TextureBrick"), 0);
+			glUniform1i(glGetUniformLocation(_program, "TextureGraffiti"), 1);
+			glActiveTexture(GL_TEXTURE0);
+			glBindTexture(GL_TEXTURE_2D, _textureBrick);
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, _textureGraffiti);
 			glBindVertexArray(_vertexArray);
 			glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 

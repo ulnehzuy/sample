@@ -1,9 +1,8 @@
-// gl7: rotating a plane in 3D
+// gl4: loading a BMP image
 
 #include <cstddef>
 
 #include <array>
-#include <bit>
 #include <exception>
 #include <format>
 #include <iostream>
@@ -12,28 +11,16 @@
 #include <stdexcept>
 #include <string_view>
 
-#define GLM_FORCE_INLINE
-#include <glm/ext.hpp>
-#include <glm/glm.hpp>
-
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
-#define GL_SILENCE_DEPRECATION
-#include <OpenGL/gl3.h>
+#define GLAD_GL_IMPLEMENTATION
+#include <glad/gl.h>
 
 #define LOG(...) std::println(std::cerr, __VA_ARGS__)
 
 class Gl final
 {
-	struct SdlDelete final
-	{
-		void operator()(SDL_Surface* pSurface) const noexcept
-		{
-			SDL_DestroySurface(pSurface);
-		}
-	};
-
 	static constexpr auto VertexData{std::to_array<GLfloat>({
 		+0.5f, +0.5f, 0.0f, 1.0f, 1.0f, // top-right
 		+0.5f, -0.5f, 0.0f, 1.0f, 0.0f, // bottom-right
@@ -56,12 +43,9 @@ class Gl final
 		layout (location = 0) in vec3 InPosition;
 		layout (location = 1) in vec2 InUv;
 		out vec2 Uv;
-		uniform mat4 Model;
-		uniform mat4 View;
-		uniform mat4 Projection;
 		void main()
 		{
-			gl_Position = Projection * View * Model * vec4(InPosition, 1.0);
+			gl_Position = vec4(InPosition, 1.0);
 			Uv = InUv;
 		}
 		)"
@@ -72,11 +56,10 @@ class Gl final
 		#version 410 core
 		out vec4 OutColor;
 		in vec2 Uv;
-		uniform sampler2D TextureBrick;
-		uniform sampler2D TextureGraffiti;
+		uniform sampler2D Texture;
 		void main()
 		{
-			OutColor = mix(texture(TextureBrick, Uv), texture(TextureGraffiti, Uv), 0.5);
+			OutColor = texture(Texture, Uv);
 		}
 		)"
 	};
@@ -84,8 +67,7 @@ class Gl final
 	SDL_Window* _pWindow{nullptr};
 	SDL_GLContext _context{nullptr};
 	GLuint _program{};
-	GLuint _textureBrick{};
-	GLuint _textureGraffiti{};
+	GLuint _texture{};
 	GLuint _vertexArray{};
 	GLuint _vertexBuffer{};
 	GLuint _elementBuffer{};
@@ -132,26 +114,6 @@ class Gl final
 		}
 	}
 
-	[[nodiscard]]
-	static std::unique_ptr<SDL_Surface, SdlDelete> LoadBmpImage(const char* pPath)
-	{
-		SDL_Surface* pImage{SDL_LoadBMP(pPath)};
-		if (pImage)
-		{
-			SDL_Surface* pConverted{SDL_ConvertSurface(pImage, SDL_PIXELFORMAT_RGBA32)};
-			SDL_DestroySurface(pImage);
-			if (pConverted && SDL_FlipSurface(pConverted, SDL_FLIP_VERTICAL))
-				return std::unique_ptr<SDL_Surface, SdlDelete>{pConverted};
-		}
-		return nullptr;
-	}
-
-	[[nodiscard]]
-	static glm::mat4 GetPerspectiveProjection(int width, int height)
-	{
-		return glm::perspective(glm::radians(45.0f), static_cast<float>(width) / height, 0.1f, 100.0f);
-	}
-
 public:
 	Gl()
 	{
@@ -184,14 +146,31 @@ public:
 
 		// initialize mostly OpenGL
 
-		const auto pBrick{LoadBmpImage("resources/brick.bmp")};
-		const auto pGraffiti{LoadBmpImage("resources/graffiti.bmp")};
-		if (!pBrick || !pGraffiti)
+		if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
 		{
 			SDL_GL_DestroyContext(_context);
 			SDL_DestroyWindow(_pWindow);
 			SDL_Quit();
-			throw std::runtime_error{std::format("LoadBmpImage - {}", SDL_GetError())};
+			throw std::runtime_error{"gladLoadGL"};
+		}
+
+		SDL_Surface* pImage{SDL_LoadBMP("resources/brick.bmp")};
+		if (!pImage)
+		{
+			SDL_GL_DestroyContext(_context);
+			SDL_DestroyWindow(_pWindow);
+			SDL_Quit();
+			throw std::runtime_error{std::format("SDL_LoadBMP - {}", SDL_GetError())};
+		}
+
+		SDL_Surface* pSurface{SDL_ConvertSurface(pImage, SDL_PIXELFORMAT_RGBA32)};
+		if (!pSurface)
+		{
+			SDL_DestroySurface(pImage);
+			SDL_GL_DestroyContext(_context);
+			SDL_DestroyWindow(_pWindow);
+			SDL_Quit();
+			throw std::runtime_error{std::format("SDL_ConvertSurface - {}", SDL_GetError())};
 		}
 
 		glActiveTexture(GL_TEXTURE0);
@@ -201,31 +180,21 @@ public:
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
-		glGenTextures(1, &_textureBrick);
-		glBindTexture(GL_TEXTURE_2D, _textureBrick);
-		glTexImage2D(
-			GL_TEXTURE_2D, 0, GL_RGBA, pBrick->w, pBrick->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pBrick->pixels);
-		glGenerateMipmap(GL_TEXTURE_2D);
-
-		glActiveTexture(GL_TEXTURE1);
-
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-
-		glGenTextures(1, &_textureGraffiti);
-		glBindTexture(GL_TEXTURE_2D, _textureGraffiti);
+		glGenTextures(1, &_texture);
+		glBindTexture(GL_TEXTURE_2D, _texture);
 		glTexImage2D(GL_TEXTURE_2D,
 		             0,
 		             GL_RGBA,
-		             pGraffiti->w,
-		             pGraffiti->h,
+		             pSurface->w,
+		             pSurface->h,
 		             0,
 		             GL_RGBA,
 		             GL_UNSIGNED_BYTE,
-		             pGraffiti->pixels);
+		             pSurface->pixels);
 		glGenerateMipmap(GL_TEXTURE_2D);
+
+		SDL_DestroySurface(pSurface);
+		SDL_DestroySurface(pImage);
 
 		const GLuint vertexShader{glCreateShader(GL_VERTEX_SHADER)};
 		const char* pVertexShaderSource{VertexShaderSource.data()};
@@ -262,7 +231,7 @@ public:
 		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), static_cast<void*>(0));
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(
-			1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), std::bit_cast<void*>(3 * sizeof(GLfloat)));
+			1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
 		glEnableVertexAttribArray(1);
 	}
 
@@ -275,18 +244,6 @@ public:
 
 	void Run()
 	{
-		glUseProgram(_program);
-		glUniform1i(glGetUniformLocation(_program, "TextureBrick"), 0);
-		glUniform1i(glGetUniformLocation(_program, "TextureGraffiti"), 1);
-
-		glm::mat4 model{glm::rotate(glm::mat4{1.0f}, glm::radians(-60.0f), glm::vec3{1.0f, 0.0f, 0.0f})};
-		glm::mat4 view{glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, -3.0f})};
-		glm::mat4 projection{GetPerspectiveProjection(800, 600)};
-
-		const GLint modelLocation{glGetUniformLocation(_program, "Model")};
-		const GLint viewLocation{glGetUniformLocation(_program, "View")};
-		const GLint projectionLocation{glGetUniformLocation(_program, "Projection")};
-
 		bool running{true};
 		while (running)
 		{
@@ -302,7 +259,6 @@ public:
 					const int w{event.window.data1};
 					const int h{event.window.data2};
 					glViewport(0, 0, w, h);
-					projection = GetPerspectiveProjection(w, h);
 					break;
 				}
 			}
@@ -312,18 +268,8 @@ public:
 			glClearColor(0.5, 0.5, 0.5, 1.0);
 			glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-			model = glm::rotate(model,
-			                    static_cast<float>(SDL_GetTicks()) * glm::radians(50.0f),
-			                    glm::vec3{0.5f, 1.0f, 1.0f});
-
-			glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(model));
-			glUniformMatrix4fv(viewLocation, 1, GL_FALSE, glm::value_ptr(view));
-			glUniformMatrix4fv(projectionLocation, 1, GL_FALSE, glm::value_ptr(projection));
-
-			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_2D, _textureBrick);
-			glActiveTexture(GL_TEXTURE1);
-			glBindTexture(GL_TEXTURE_2D, _textureGraffiti);
+			glUseProgram(_program);
+			glBindTexture(GL_TEXTURE_2D, _texture);
 			glBindVertexArray(_vertexArray);
 			glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 

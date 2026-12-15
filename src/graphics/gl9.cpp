@@ -23,12 +23,8 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
-#ifdef __APPLE__
-#	define GL_SILENCE_DEPRECATION
-#	include <OpenGL/gl3.h>
-#else
-#	include <GL/gl.h>
-#endif
+#define GLAD_GL_IMPLEMENTATION
+#include <glad/gl.h>
 
 class GObject final
 {
@@ -472,7 +468,7 @@ class GApp final
 		SDL_Quit();
 	}
 
-	template<std::size_t N>
+	template <std::size_t N>
 	[[nodiscard]]
 	static std::array<glm::vec3, N> GetRandomizedPositions()
 	{
@@ -531,6 +527,14 @@ public:
 		SDL_GL_MakeCurrent(_pWindow, _context);
 		SDL_GL_SetSwapInterval(1);
 
+		if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
+		{
+			SDL_GL_DestroyContext(_context);
+			SDL_DestroyWindow(_pWindow);
+			SDL_Quit();
+			throw std::runtime_error{"gladLoadGL"};
+		}
+
 		glEnable(GL_DEPTH_TEST);
 
 		try
@@ -558,7 +562,10 @@ public:
 		GLuint positionBuffer{};
 		glGenBuffers(1, &positionBuffer);
 		glBindBuffer(GL_ARRAY_BUFFER, positionBuffer);
-		glBufferData(GL_ARRAY_BUFFER, cubePositions.size() * sizeof(glm::vec3), cubePositions.data(), GL_STATIC_DRAW);
+		glBufferData(GL_ARRAY_BUFFER,
+		             cubePositions.size() * sizeof(glm::vec3),
+		             cubePositions.data(),
+		             GL_STATIC_DRAW);
 		glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(GLfloat), nullptr);
 		glEnableVertexAttribArray(2);
 		glVertexAttribDivisor(2, 1);

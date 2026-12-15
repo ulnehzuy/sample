@@ -15,7 +15,7 @@
 #define VULKAN_HPP_ENABLE_DYNAMIC_LOADER_TOOL 0
 #define VULKAN_HPP_NO_CONSTRUCTORS
 #define VULKAN_HPP_NO_SMART_HANDLE
-#include <vulkan/vulkan_raii.hpp>
+#include <vulkan/vulkan/vulkan_raii.hpp>
 
 #define GLM_FORCE_DEPTH_ZERO_TO_ONE
 #include <glm/ext.hpp>
@@ -25,7 +25,7 @@
 #include <SDL3/SDL_vulkan.h>
 
 #define VMA_IMPLEMENTATION
-#include <vk_mem_alloc.h>
+#include <vulkan/vk_mem_alloc.h>
 
 namespace
 {
