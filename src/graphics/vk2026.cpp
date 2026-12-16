@@ -26,7 +26,8 @@
 #include <glm/glm.hpp>
 
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_vulkan.h> // show logs
+#include <SDL3/SDL_main.h>
+#include <SDL3/SDL_vulkan.h>
 
 #define VMA_IMPLEMENTATION
 #include <vulkan/vk_mem_alloc.h>
@@ -50,7 +51,7 @@ namespace
 		glm::mat4 projection;
 		glm::mat4 view;
 		glm::mat4 model;
-		glm::vec4 light;
+		glm::vec4 lightSource;
 		u16 textureVariant;
 	};
 
@@ -108,7 +109,12 @@ namespace
 	        // clang-format on
 	};
 
-	constexpr std::array<const char*, 2> TexturePaths{"resources/brick.bmp", "resources/graffiti.bmp"};
+	constexpr std::array<const char*, 2> TexturePaths{
+	        "resources/brick.bmp",
+	        "resources/smile.bmp",
+	};
+
+	constexpr const char* PShaderSourcePath{"resources/vk2026.spirv"};
 
 	constexpr u32 MaxFramesInFlight{2};
 
@@ -145,14 +151,16 @@ namespace
 
 		// INSTANCE
 
-		constexpr vk::ApplicationInfo ApplicationInfo{.apiVersion = vk::ApiVersion13};
+		constexpr vk::ApplicationInfo ApplicationInfo{
+		        .apiVersion = vk::ApiVersion13,
+		};
 		u32 instanceExtensionCount{};
 		const char* const* ppInstanceExtensions{SDL_Vulkan_GetInstanceExtensions(&instanceExtensionCount)};
 		// llvm/llvm-project#57286 :(
 		vk::InstanceCreateInfo instanceCreateInfo{
 		        .pApplicationInfo = &ApplicationInfo,
 		        .enabledExtensionCount = instanceExtensionCount,
-		        .ppEnabledExtensionNames = ppInstanceExtensions
+		        .ppEnabledExtensionNames = ppInstanceExtensions,
 		};
 #if !defined(NDEBUG)
 		constexpr std::array<const char*, 1> ValidationLayer{"VK_LAYER_KHRONOS_validation"};
@@ -192,8 +200,13 @@ namespace
 				return false;
 
 			const std::vector extensionProperties{physicalDevice.enumerateDeviceExtensionProperties()};
-			if (std::ranges::none_of(extensionProperties, [](const vk::ExtensionProperties& p) {
-				return std::string_view{p.extensionName} == vk::KHRSwapchainExtensionName;
+			if (std::ranges::none_of(
+			            extensionProperties,
+			            [](const vk::ExtensionProperties& p)
+			{ return std::string_view{p.extensionName} == vk::KHRSwapchainExtensionName; }
+			    ) ||
+			    std::ranges::none_of(extensionProperties, [](const vk::ExtensionProperties& p) {
+				return std::string_view{p.extensionName} == vk::KHRMaintenance5ExtensionName;
 			}))
 				return false;
 
@@ -202,10 +215,12 @@ namespace
 			        vk::PhysicalDeviceFeatures2,
 			        vk::PhysicalDeviceVulkan12Features,
 			        vk::PhysicalDeviceVulkan13Features>()};
+			const auto& features2{features.get<vk::PhysicalDeviceFeatures2>()};
 			const auto& vulkan12Features{features.get<vk::PhysicalDeviceVulkan12Features>()};
 			const auto& vulkan13Features{features.get<vk::PhysicalDeviceVulkan13Features>()};
-			if (!vulkan12Features.bufferDeviceAddress || !vulkan13Features.dynamicRendering ||
-			    !vulkan13Features.synchronization2)
+			if (!features2.features.samplerAnisotropy || !vulkan12Features.bufferDeviceAddress ||
+			    !vulkan12Features.descriptorBindingVariableDescriptorCount ||
+			    !vulkan13Features.dynamicRendering || !vulkan13Features.synchronization2)
 				return false;
 
 			const std::vector queueFamilyProperties{physicalDevice.getQueueFamilyProperties()};
@@ -223,24 +238,47 @@ namespace
 		u32 graphicsQueueFamily{getGraphicsQueueFamily(physicalDevice)};
 		if (graphicsQueueFamily == std::numeric_limits<u32>::max())
 			ThrowRuntimeError("FUCKED UP (THIS SHOULD NOT REALLY HAPPEN)");
-		constexpr float graphicsQueuePriority{1.0f};
+		constexpr float GraphicsQueuePriority{1.0f};
 		const vk::DeviceQueueCreateInfo graphicsQueueCreateInfo{
 		        .queueFamilyIndex = graphicsQueueFamily,
 		        .queueCount = 1,
-		        .pQueuePriorities = &graphicsQueuePriority
+		        .pQueuePriorities = &GraphicsQueuePriority,
 		};
 
+		constexpr std::array<const char*, 2> DeviceExtensions{
+		        vk::KHRSwapchainExtensionName,
+		        vk::KHRMaintenance5ExtensionName,
+		};
 		const vk::StructureChain<
 		        vk::DeviceCreateInfo,
+		        vk::PhysicalDeviceFeatures2,
 		        vk::PhysicalDeviceVulkan12Features,
-		        vk::PhysicalDeviceVulkan13Features>
+		        vk::PhysicalDeviceVulkan13Features,
+		        vk::PhysicalDeviceMaintenance5FeaturesKHR>
 		        deviceCreateInfoChain{
-		                {.queueCreateInfoCount = 1,
-				 .pQueueCreateInfos = &graphicsQueueCreateInfo,
-				 .enabledExtensionCount = 1,
-				 .ppEnabledExtensionNames = &vk::KHRSwapchainExtensionName},
-		                {.bufferDeviceAddress = true},
-		                {.synchronization2 = true, .dynamicRendering = true}
+		                {
+		                        .queueCreateInfoCount = 1,
+		                        .pQueueCreateInfos = &graphicsQueueCreateInfo,
+		                        .enabledExtensionCount = static_cast<u32>(DeviceExtensions.size()),
+		                        .ppEnabledExtensionNames = DeviceExtensions.data(),
+		                },
+		                {
+		                        .features =
+		                                {
+		                                        .samplerAnisotropy = true,
+		                                },
+		                },
+		                {
+		                        .descriptorBindingVariableDescriptorCount = true,
+		                        .bufferDeviceAddress = true,
+		                },
+		                {
+		                        .synchronization2 = true,
+		                        .dynamicRendering = true,
+		                },
+		                {
+		                        .maintenance5 = true,
+		                }
 		};
 		const vk::raii::Device device{physicalDevice, deviceCreateInfoChain.get<vk::DeviceCreateInfo>()};
 		const vk::raii::Queue graphicsQueue{device, graphicsQueueFamily, 0};
@@ -249,7 +287,7 @@ namespace
 
 		const VmaVulkanFunctions vulkanFunctions{
 		        .vkGetInstanceProcAddr = instance.getDispatcher()->vkGetInstanceProcAddr,
-		        .vkGetDeviceProcAddr = device.getDispatcher()->vkGetDeviceProcAddr
+		        .vkGetDeviceProcAddr = device.getDispatcher()->vkGetDeviceProcAddr,
 		};
 		const VmaAllocatorCreateInfo allocatorCreateInfo{
 		        .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
@@ -257,7 +295,7 @@ namespace
 		        .device = static_cast<VkDevice>(*device),
 		        .pVulkanFunctions = &vulkanFunctions,
 		        .instance = static_cast<VkInstance>(*instance),
-		        .vulkanApiVersion = vk::ApiVersion13
+		        .vulkanApiVersion = vk::ApiVersion13,
 		};
 		VmaAllocator allocator{};
 		if (const VkResult r{vmaCreateAllocator(&allocatorCreateInfo, &allocator)}; r != VK_SUCCESS)
@@ -289,7 +327,7 @@ namespace
 		        .imageUsage = vk::ImageUsageFlagBits::eColorAttachment,
 		        .preTransform = vk::SurfaceTransformFlagBitsKHR::eIdentity,
 		        .compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
-		        .presentMode = vk::PresentModeKHR::eFifo
+		        .presentMode = vk::PresentModeKHR::eFifo,
 		};
 		const vk::raii::SwapchainKHR swapChain{device, swapChainCreateInfo};
 
@@ -307,8 +345,8 @@ namespace
 			                .subresourceRange = {
 			                        .aspectMask = vk::ImageAspectFlagBits::eColor,
 			                        .levelCount = 1,
-			                        .layerCount = 1
-			                }
+			                        .layerCount = 1,
+			                },
 			        }
 			);
 		}
@@ -326,23 +364,29 @@ namespace
 		const vk::ImageCreateInfo depthImageCreateInfo{
 		        .imageType = vk::ImageType::e2D,
 		        .format = depthFormat,
-		        .extent = {.width = swapChainExtent.width, .height = swapChainExtent.height, .depth = 1},
+		        .extent =
+		                {
+		                        .width = swapChainExtent.width,
+		                        .height = swapChainExtent.height,
+		                        .depth = 1,
+		                },
 		        .mipLevels = 1,
 		        .arrayLayers = 1,
 		        .samples = vk::SampleCountFlagBits::e1,
 		        .tiling = vk::ImageTiling::eOptimal,
 		        .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
-		        .initialLayout = vk::ImageLayout::eUndefined
+		        .initialLayout = vk::ImageLayout::eUndefined,
 		};
-		constexpr VmaAllocationCreateInfo depthImageAllocationCreateInfo{
-		        .flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT, .usage = VMA_MEMORY_USAGE_AUTO
+		constexpr VmaAllocationCreateInfo DepthImageAllocationCreateInfo{
+		        .flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT,
+		        .usage = VMA_MEMORY_USAGE_AUTO,
 		};
 		VkImage rawDepthImage{};
 		VmaAllocation depthImageAllocation{};
 		if (const VkResult r{vmaCreateImage(
 		            allocator,
 		            reinterpret_cast<const VkImageCreateInfo*>(&depthImageCreateInfo),
-		            &depthImageAllocationCreateInfo,
+		            &DepthImageAllocationCreateInfo,
 		            &rawDepthImage,
 		            &depthImageAllocation,
 		            nullptr
@@ -358,8 +402,10 @@ namespace
 		                .viewType = vk::ImageViewType::e2D,
 		                .format = depthFormat,
 		                .subresourceRange = {
-		                        .aspectMask = vk::ImageAspectFlagBits::eDepth, .levelCount = 1, .layerCount = 1
-		                }
+		                        .aspectMask = vk::ImageAspectFlagBits::eDepth,
+		                        .levelCount = 1,
+		                        .layerCount = 1,
+		                },
 		        }
 		};
 
@@ -369,13 +415,13 @@ namespace
 		constexpr vk::DeviceSize CubeIndexSize{CubeIndices.size() * sizeof(u16)};
 		const vk::BufferCreateInfo cubeBufferCreateInfo{
 		        .size = CubeVertexSize + CubeIndexSize,
-		        .usage = vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eIndexBuffer
+		        .usage = vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eIndexBuffer,
 		};
-		constexpr VmaAllocationCreateInfo cubeAllocationCreateInfo{
+		constexpr VmaAllocationCreateInfo CubeAllocationCreateInfo{
 		        .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
 			         VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT |
 			         VMA_ALLOCATION_CREATE_MAPPED_BIT,
-		        .usage = VMA_MEMORY_USAGE_AUTO
+		        .usage = VMA_MEMORY_USAGE_AUTO,
 		};
 		VkBuffer rawCubeBuffer{};
 		VmaAllocation cubeAllocation{};
@@ -383,7 +429,7 @@ namespace
 		if (const VkResult r{vmaCreateBuffer(
 		            allocator,
 		            reinterpret_cast<const VkBufferCreateInfo*>(&cubeBufferCreateInfo),
-		            &cubeAllocationCreateInfo,
+		            &CubeAllocationCreateInfo,
 		            &rawCubeBuffer,
 		            &cubeAllocation,
 		            &cubeAllocationInfo
@@ -401,7 +447,13 @@ namespace
 		// UNIFORM
 
 		std::array<Uniform, MaxFramesInFlight> uniforms{};
-		uniforms.fill({{0.0f}, {0.0f}, {0.0f}, {0.0f, 8.0f, 8.0f, 0.0f}, 0});
+		uniforms.fill({
+		        {0.0f},
+		        {0.0f},
+		        {0.0f},
+		        {0.0f, 8.0f, 8.0f, 0.0f},
+		        0,
+		});
 
 		std::array<vk::Buffer, MaxFramesInFlight> uniformBuffers{};
 		std::array<VmaAllocation, MaxFramesInFlight> uniformAllocations{};
@@ -412,13 +464,14 @@ namespace
 		     ))
 		{
 			constexpr vk::BufferCreateInfo UniformBufferCreateInfo{
-			        .size = sizeof(Uniform), .usage = vk::BufferUsageFlagBits::eShaderDeviceAddress
+			        .size = sizeof(Uniform),
+			        .usage = vk::BufferUsageFlagBits::eShaderDeviceAddress,
 			};
 			constexpr VmaAllocationCreateInfo UniformAllocationCreateInfo{
 			        .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
 				         VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT |
 				         VMA_ALLOCATION_CREATE_MAPPED_BIT,
-			        .usage = VMA_MEMORY_USAGE_AUTO
+			        .usage = VMA_MEMORY_USAGE_AUTO,
 			};
 
 			VkBuffer rawUniformBuffer{};
@@ -434,7 +487,11 @@ namespace
 				ThrowRuntimeError("vmaCreateBuffer - {}", vk::to_string(static_cast<vk::Result>(r)));
 			buffer = rawUniformBuffer;
 
-			deviceAddress = device.getBufferAddress(vk::BufferDeviceAddressInfo{.buffer = buffer});
+			deviceAddress = device.getBufferAddress(
+			        vk::BufferDeviceAddressInfo{
+			                .buffer = buffer,
+			        }
+			);
 		}
 
 		// SYNCHRONIZATION
@@ -445,7 +502,12 @@ namespace
 		imageAcquiredSemaphores.reserve(MaxFramesInFlight);
 		for (u32 i{}; i < MaxFramesInFlight; ++i)
 		{
-			fences.emplace_back(device, vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled});
+			fences.emplace_back(
+			        device,
+			        vk::FenceCreateInfo{
+			                .flags = vk::FenceCreateFlagBits::eSignaled,
+			        }
+			);
 			imageAcquiredSemaphores.emplace_back(device, vk::SemaphoreCreateInfo{});
 		}
 
@@ -466,22 +528,24 @@ namespace
 		const vk::raii::CommandBuffers commandBuffers{
 		        device,
 		        vk::CommandBufferAllocateInfo{
-		                .commandPool = *commandPool, .commandBufferCount = MaxFramesInFlight
+		                .commandPool = *commandPool,
+		                .commandBufferCount = MaxFramesInFlight,
 		        }
 		};
 
-		// TEXTURE IMAGES
+		// TEXTURES
 
 		std::array<vk::Image, TexturePaths.size()> textureImages{};
 		std::array<VmaAllocation, TexturePaths.size()> textureAllocations{};
+		std::array<vk::DescriptorImageInfo, TexturePaths.size()> textureDescriptorImageInfos{};
 
 		std::vector<vk::raii::ImageView> textureImageViews{};
 		textureImageViews.reserve(TexturePaths.size());
 		std::vector<vk::raii::Sampler> textureSamplers{};
 		textureSamplers.reserve(TexturePaths.size());
 
-		for (const auto&& [path, image, allocation] :
-		     std::views::zip(TexturePaths, textureImages, textureAllocations))
+		for (const auto&& [path, image, allocation, descriptorImageInfo] :
+		     std::views::zip(TexturePaths, textureImages, textureAllocations, textureDescriptorImageInfos))
 		{
 			SDL_Surface* pImageData{};
 			LoadBmpImage(path, &pImageData);
@@ -492,23 +556,27 @@ namespace
 			        .imageType = vk::ImageType::e2D,
 			        .format = vk::Format::eR8G8B8A8Srgb,
 			        .extent =
-			                {.width = static_cast<u32>(pImageData->w),
-					 .height = static_cast<u32>(pImageData->h),
-					 .depth = 1},
+			                {
+			                        .width = static_cast<u32>(pImageData->w),
+			                        .height = static_cast<u32>(pImageData->h),
+			                        .depth = 1,
+			                },
 			        .mipLevels = 1,
 			        .arrayLayers = 1,
 			        .samples = vk::SampleCountFlagBits::e1,
 			        .tiling = vk::ImageTiling::eOptimal,
 			        .usage = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
-			        .initialLayout = vk::ImageLayout::eUndefined
+			        .initialLayout = vk::ImageLayout::eUndefined,
 			};
-			constexpr VmaAllocationCreateInfo textureAllocationCreateInfo{.usage = VMA_MEMORY_USAGE_AUTO};
+			constexpr VmaAllocationCreateInfo TextureAllocationCreateInfo{
+			        .usage = VMA_MEMORY_USAGE_AUTO,
+			};
 
 			VkImage rawTextureImage{};
 			if (const VkResult r{vmaCreateImage(
 			            allocator,
 			            reinterpret_cast<const VkImageCreateInfo*>(&textureImageCreateInfo),
-			            &textureAllocationCreateInfo,
+			            &TextureAllocationCreateInfo,
 			            &rawTextureImage,
 			            &allocation,
 			            nullptr
@@ -526,8 +594,8 @@ namespace
 			                .subresourceRange = {
 			                        .aspectMask = vk::ImageAspectFlagBits::eColor,
 			                        .levelCount = 1,
-			                        .layerCount = 1
-			                }
+			                        .layerCount = 1,
+			                },
 			        }
 			);
 
@@ -535,12 +603,13 @@ namespace
 
 			const auto imageDataSize{static_cast<vk::DeviceSize>(pImageData->h * pImageData->pitch)};
 			const vk::BufferCreateInfo stagingBufferCreateInfo{
-			        .size = imageDataSize, .usage = vk::BufferUsageFlagBits::eTransferSrc
+			        .size = imageDataSize,
+			        .usage = vk::BufferUsageFlagBits::eTransferSrc,
 			};
-			constexpr VmaAllocationCreateInfo stagingBufferAllocationCreateInfo{
+			constexpr VmaAllocationCreateInfo StagingBufferAllocationCreateInfo{
 			        .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
 				         VMA_ALLOCATION_CREATE_MAPPED_BIT,
-			        .usage = VMA_MEMORY_USAGE_AUTO
+			        .usage = VMA_MEMORY_USAGE_AUTO,
 			};
 			VkBuffer rawStagingBuffer{};
 			VmaAllocation stagingBufferAllocation{};
@@ -548,7 +617,7 @@ namespace
 			if (const VkResult r{vmaCreateBuffer(
 			            allocator,
 			            reinterpret_cast<const VkBufferCreateInfo*>(&stagingBufferCreateInfo),
-			            &stagingBufferAllocationCreateInfo,
+			            &StagingBufferAllocationCreateInfo,
 			            &rawStagingBuffer,
 			            &stagingBufferAllocation,
 			            &stagingBufferAllocationInfo
@@ -566,14 +635,16 @@ namespace
 			        vk::raii::CommandBuffers{
 			                device,
 			                vk::CommandBufferAllocateInfo{
-			                        .commandPool = commandPool, .commandBufferCount = 1
+			                        .commandPool = commandPool,
+			                        .commandBufferCount = 1,
 			                }
-			        }
-			                .front()
+			        }.front()
 			)};
 
 			tmpCommandBuffer.begin(
-			        vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit}
+			        vk::CommandBufferBeginInfo{
+			                .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit,
+			        }
 			);
 			const vk::ImageMemoryBarrier2 imageTransferBarrier{
 			        .srcStageMask = vk::PipelineStageFlagBits2::eNone,
@@ -584,12 +655,15 @@ namespace
 			        .newLayout = vk::ImageLayout::eTransferDstOptimal,
 			        .image = image,
 			        .subresourceRange = {
-			                .aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1
-			        }
+			                .aspectMask = vk::ImageAspectFlagBits::eColor,
+			                .levelCount = 1,
+			                .layerCount = 1,
+			        },
 			};
 			tmpCommandBuffer.pipelineBarrier2(
 			        vk::DependencyInfo{
-			                .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &imageTransferBarrier
+			                .imageMemoryBarrierCount = 1,
+			                .pImageMemoryBarriers = &imageTransferBarrier,
 			        }
 			);
 			tmpCommandBuffer.copyBufferToImage(
@@ -598,14 +672,16 @@ namespace
 			        vk::ImageLayout::eTransferDstOptimal,
 			        vk::BufferImageCopy{
 			                .imageSubresource =
-			                        {.aspectMask = vk::ImageAspectFlagBits::eColor,
-						 .mipLevel = 1,
-						 .layerCount = 1},
+			                        {
+			                                .aspectMask = vk::ImageAspectFlagBits::eColor,
+			                                .mipLevel = 0,
+			                                .layerCount = 1,
+			                        },
 			                .imageExtent = {
 			                        .width = static_cast<u32>(pImageData->w),
 			                        .height = static_cast<u32>(pImageData->h),
-			                        .depth = 1
-			                }
+			                        .depth = 1,
+			                },
 			        }
 			);
 			const vk::ImageMemoryBarrier2 imageReadBarrier{
@@ -617,26 +693,34 @@ namespace
 			        .newLayout = vk::ImageLayout::eReadOnlyOptimal,
 			        .image = image,
 			        .subresourceRange = {
-			                .aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1
-			        }
+			                .aspectMask = vk::ImageAspectFlagBits::eColor,
+			                .levelCount = 1,
+			                .layerCount = 1,
+			        },
 			};
 			tmpCommandBuffer.pipelineBarrier2(
 			        vk::DependencyInfo{
-			                .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &imageReadBarrier
+			                .imageMemoryBarrierCount = 1,
+			                .pImageMemoryBarriers = &imageReadBarrier,
 			        }
 			);
 			tmpCommandBuffer.end();
 
 			// SUBMIT COMMANDS
 
-			const vk::CommandBufferSubmitInfo tmpSubmitInfo{.commandBuffer = tmpCommandBuffer};
+			const vk::CommandBufferSubmitInfo tmpSubmitInfo{
+			        .commandBuffer = tmpCommandBuffer,
+			};
 			graphicsQueue.submit2(
-			        vk::SubmitInfo2{.commandBufferInfoCount = 1, .pCommandBufferInfos = &tmpSubmitInfo},
+			        vk::SubmitInfo2{
+			                .commandBufferInfoCount = 1,
+			                .pCommandBufferInfos = &tmpSubmitInfo,
+			        },
 			        tmpFence
 			);
 			std::ignore = device.waitForFences(*tmpFence, true, std::numeric_limits<u64>::max());
 
-			// CREATE SAMPLER
+			// CREATE SAMPLER AND DESCRIPTOR INFO
 
 			textureSamplers.emplace_back(
 			        device,
@@ -646,15 +730,111 @@ namespace
 			                .mipmapMode = vk::SamplerMipmapMode::eLinear,
 			                .anisotropyEnable = true,
 			                .maxAnisotropy = 8.0f,
-			                .maxLod = 1
+			                .maxLod = 1,
 			        }
 			);
+			descriptorImageInfo = {
+			        .sampler = *textureSamplers.back(),
+			        .imageView = *textureImageViews.back(),
+			        .imageLayout = vk::ImageLayout::eReadOnlyOptimal,
+			};
 
 			// DESTRUCTION
 
 			vmaDestroyBuffer(allocator, rawStagingBuffer, stagingBufferAllocation);
 			SDL_DestroySurface(pImageData);
 		}
+
+		// DESCRIPTORS
+
+		constexpr vk::DescriptorBindingFlags TextureDescriptorBindingFlags{
+		        vk::DescriptorBindingFlagBits::eVariableDescriptorCount
+		};
+		const vk::DescriptorSetLayoutBindingFlagsCreateInfo textureDescriptorSetLayoutBindingFlagsCreateInfo{
+		        .bindingCount = 1,
+		        .pBindingFlags = &TextureDescriptorBindingFlags,
+		};
+		constexpr vk::DescriptorSetLayoutBinding TextureDescriptorSetLayoutBinding{
+		        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+		        .descriptorCount = static_cast<u32>(TexturePaths.size()),
+		        .stageFlags = vk::ShaderStageFlagBits::eFragment,
+		};
+		const vk::raii::DescriptorSetLayout textureDescriptorSetLayout{
+		        device,
+		        vk::DescriptorSetLayoutCreateInfo{
+		                .pNext = &textureDescriptorSetLayoutBindingFlagsCreateInfo,
+		                .bindingCount = 1,
+		                .pBindings = &TextureDescriptorSetLayoutBinding,
+		        }
+		};
+
+		constexpr vk::DescriptorPoolSize TextureDescriptorPoolSize{
+		        .type = vk::DescriptorType::eCombinedImageSampler,
+		        .descriptorCount = TexturePaths.size(),
+		};
+		const vk::raii::DescriptorPool textureDescriptorPool{
+		        device,
+		        vk::DescriptorPoolCreateInfo{
+		                .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
+		                .maxSets = 1,
+		                .poolSizeCount = 1,
+		                .pPoolSizes = &TextureDescriptorPoolSize,
+		        }
+		};
+
+		constexpr u32 TextureDescriptorCount{TexturePaths.size()};
+		const vk::DescriptorSetVariableDescriptorCountAllocateInfo
+		        textureDescriptorSetVariableDescriptorCountAllocateInfo{
+		                .descriptorSetCount = 1,
+		                .pDescriptorCounts = &TextureDescriptorCount,
+		};
+		const vk::raii::DescriptorSet textureDescriptorSet{std::move(
+		        vk::raii::DescriptorSets{
+		                device,
+		                vk::DescriptorSetAllocateInfo{
+		                        .pNext = &textureDescriptorSetVariableDescriptorCountAllocateInfo,
+		                        .descriptorPool = *textureDescriptorPool,
+		                        .descriptorSetCount = 1,
+		                        .pSetLayouts = &*textureDescriptorSetLayout,
+		                }
+		        }.front()
+		)};
+		device.updateDescriptorSets(
+		        vk::WriteDescriptorSet{
+		                .dstSet = textureDescriptorSet,
+		                .descriptorCount = static_cast<u32>(textureDescriptorImageInfos.size()),
+		                .descriptorType = TextureDescriptorSetLayoutBinding.descriptorType,
+		                .pImageInfo = textureDescriptorImageInfos.data(),
+		        },
+		        nullptr
+		);
+
+		// SHADERS
+
+		usz shaderSourceSize{};
+		void* pShaderSource{SDL_LoadFile(PShaderSourcePath, &shaderSourceSize)};
+		if (!pShaderSource)
+			ThrowRuntimeError("SDL_LoadFile - {}", SDL_GetError());
+		const vk::ShaderModuleCreateInfo shaderModuleCreateInfo{
+		        .codeSize = shaderSourceSize,
+		        .pCode = reinterpret_cast<u32*>(pShaderSource),
+		};
+
+		// GRAPHICS PIPELINE
+
+		constexpr vk::PushConstantRange PushConstantRange{
+		        .stageFlags = vk::ShaderStageFlagBits::eVertex,
+		        .size = sizeof(vk::DeviceSize),
+		};
+		const vk::raii::PipelineLayout pipelineLayout{
+		        device,
+		        vk::PipelineLayoutCreateInfo{
+		                .setLayoutCount = 1,
+		                .pSetLayouts = &textureDescriptorSetLayout,
+		                .pushConstantRangeCount = 1,
+		                .pPushConstantRanges = &PushConstantRange,
+		        }
+		};
 
 		// MAIN LOOP
 
@@ -674,6 +854,7 @@ namespace
 
 		// DESTRUCTION
 
+		SDL_free(pShaderSource);
 		for (const auto&& [image, allocation] : std::views::zip(textureImages, textureAllocations))
 			vmaDestroyImage(allocator, static_cast<VkImage>(image), allocation);
 		for (const auto&& [buffer, allocation] : std::views::zip(uniformBuffers, uniformAllocations))

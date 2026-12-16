@@ -535,7 +535,7 @@ public:
 			_object.emplace(VertexBufferData, ElementBufferData);
 			_shader.emplace(VertexShaderSource.data(), FragmentShaderSource.data());
 			_textureBrick.emplace("resources/brick.bmp");
-			_textureGraffiti.emplace("resources/graffiti.bmp");
+			_textureGraffiti.emplace("resources/smile.bmp");
 		}
 		catch (...)
 		{

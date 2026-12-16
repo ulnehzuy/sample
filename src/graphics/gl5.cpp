@@ -181,7 +181,7 @@ public:
 		}
 
 		const auto pBrick{LoadBmpImage("resources/brick.bmp")};
-		const auto pGraffiti{LoadBmpImage("resources/graffiti.bmp")};
+		const auto pGraffiti{LoadBmpImage("resources/smile.bmp")};
 		if (!pBrick || !pGraffiti)
 		{
 			SDL_GL_DestroyContext(_context);
