@@ -1,4 +1,6 @@
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 
 #include <algorithm>
 #include <array>
@@ -6,8 +8,10 @@
 #include <format>
 #include <limits>
 #include <print>
+#include <ranges>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -22,17 +26,96 @@
 #include <glm/glm.hpp>
 
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_vulkan.h>
+#include <SDL3/SDL_vulkan.h> // show logs
 
 #define VMA_IMPLEMENTATION
 #include <vulkan/vk_mem_alloc.h>
 
 namespace
 {
+	using u16 = std::uint16_t;
+	using u32 = std::uint32_t;
+	using u64 = std::uint64_t;
+	using usz = std::size_t;
+
+	struct Vertex final
+	{
+		glm::vec3 position;
+		glm::vec3 normal;
+		glm::vec2 uv;
+	};
+
+	struct Uniform final
+	{
+		glm::mat4 projection;
+		glm::mat4 view;
+		glm::mat4 model;
+		glm::vec4 light;
+		u16 textureVariant;
+	};
+
+	// mutable normal
+	constinit std::array CubeVertices{
+	        // clang-format off
+
+		// front (+Z)
+		Vertex{{+0.5f, +0.5f, +0.5f}, { 0.0f,  0.0f, +1.0f}, {1.0f, 1.0f}},
+		Vertex{{+0.5f, -0.5f, +0.5f}, { 0.0f,  0.0f, +1.0f}, {1.0f, 0.0f}},
+		Vertex{{-0.5f, -0.5f, +0.5f}, { 0.0f,  0.0f, +1.0f}, {0.0f, 0.0f}},
+		Vertex{{-0.5f, +0.5f, +0.5f}, { 0.0f,  0.0f, +1.0f}, {0.0f, 1.0f}},
+
+		// back (-Z)
+		Vertex{{-0.5f, +0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {1.0f, 1.0f}},
+		Vertex{{-0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {1.0f, 0.0f}},
+		Vertex{{+0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {0.0f, 0.0f}},
+		Vertex{{+0.5f, +0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {0.0f, 1.0f}},
+
+		// right (+X)
+		Vertex{{+0.5f, +0.5f, -0.5f}, {+1.0f,  0.0f,  0.0f}, {1.0f, 1.0f}},
+		Vertex{{+0.5f, -0.5f, -0.5f}, {+1.0f,  0.0f,  0.0f}, {1.0f, 0.0f}},
+		Vertex{{+0.5f, -0.5f, +0.5f}, {+1.0f,  0.0f,  0.0f}, {0.0f, 0.0f}},
+		Vertex{{+0.5f, +0.5f, +0.5f}, {+1.0f,  0.0f,  0.0f}, {0.0f, 1.0f}},
+
+		// left (-X)
+		Vertex{{-0.5f, +0.5f, +0.5f}, {-1.0f,  0.0f,  0.0f}, {1.0f, 1.0f}},
+		Vertex{{-0.5f, -0.5f, +0.5f}, {-1.0f,  0.0f,  0.0f}, {1.0f, 0.0f}},
+		Vertex{{-0.5f, -0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, {0.0f, 0.0f}},
+		Vertex{{-0.5f, +0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, {0.0f, 1.0f}},
+
+		// top (+Y)
+		Vertex{{-0.5f, +0.5f, -0.5f}, { 0.0f, +1.0f,  0.0f}, {1.0f, 1.0f}},
+		Vertex{{-0.5f, +0.5f, +0.5f}, { 0.0f, +1.0f,  0.0f}, {1.0f, 0.0f}},
+		Vertex{{+0.5f, +0.5f, +0.5f}, { 0.0f, +1.0f,  0.0f}, {0.0f, 0.0f}},
+		Vertex{{+0.5f, +0.5f, -0.5f}, { 0.0f, +1.0f,  0.0f}, {0.0f, 1.0f}},
+
+		// bottom (-Y)
+		Vertex{{-0.5f, -0.5f, +0.5f}, { 0.0f, -1.0f,  0.0f}, {1.0f, 1.0f}},
+		Vertex{{-0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, {1.0f, 0.0f}},
+		Vertex{{+0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, {0.0f, 0.0f}},
+		Vertex{{+0.5f, -0.5f, +0.5f}, { 0.0f, -1.0f,  0.0f}, {0.0f, 1.0f}},
+
+	        // clang-format on
+	};
+
+	constexpr std::array<u16, 36> CubeIndices{
+	        // clang-format off
+		 0,  3,  1,  1,  3,  2, // front
+		 4,  7,  5,  5,  7,  6, // back
+		 8, 11,  9,  9, 11, 10, // right
+		12, 15, 13, 13, 15, 14, // left
+		16, 17, 19, 17, 18, 19, // top
+		20, 21, 23, 21, 22, 23, // bottom
+	        // clang-format on
+	};
+
+	constexpr std::array<const char*, 2> TexturePaths{"resources/brick.bmp", "resources/graffiti.bmp"};
+
+	constexpr u32 MaxFramesInFlight{2};
+
 	template <class... Ts>
 	void Log(std::format_string<Ts...> format, Ts&&... values)
 	{
-		std::println(stderr, format, std::forward<Ts>(values)...);
+		SDL_Log("%s", std::format(format, std::forward<Ts>(values)...).c_str());
 	}
 
 	template <class... Ts>
@@ -42,27 +125,39 @@ namespace
 		throw std::runtime_error{std::format(format, std::forward<Ts>(values)...)};
 	}
 
+	// surface should be externally managed
+	void LoadBmpImage(const char* pPath, SDL_Surface** ppSurface)
+	{
+		SDL_Surface* pSurface{SDL_LoadBMP(pPath)};
+		if (!pSurface)
+			ThrowRuntimeError("SDL_LoadBMP - {}", SDL_GetError());
+		*ppSurface = SDL_ConvertSurface(pSurface, SDL_PIXELFORMAT_RGBA32);
+		SDL_DestroySurface(pSurface);
+		if (!*ppSurface)
+			ThrowRuntimeError("SDL_ConvertSurface - {}", SDL_GetError());
+	}
+
 	void DemoMain(SDL_Window* pWindow)
 	{
-		using u32 = uint32_t; // provided by Vulkan
-
-		const vk::raii::Context context{reinterpret_cast<PFN_vkGetInstanceProcAddr>(
-			SDL_Vulkan_GetVkGetInstanceProcAddr())};
+		const vk::raii::Context context{
+		        reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr())
+		};
 
 		// INSTANCE
 
 		constexpr vk::ApplicationInfo ApplicationInfo{.apiVersion = vk::ApiVersion13};
 		u32 instanceExtensionCount{};
 		const char* const* ppInstanceExtensions{SDL_Vulkan_GetInstanceExtensions(&instanceExtensionCount)};
-		// llvm/llvm-project#57286
+		// llvm/llvm-project#57286 :(
 		vk::InstanceCreateInfo instanceCreateInfo{
-			.pApplicationInfo = &ApplicationInfo,
-			.enabledExtensionCount = instanceExtensionCount,
-			.ppEnabledExtensionNames = ppInstanceExtensions
+		        .pApplicationInfo = &ApplicationInfo,
+		        .enabledExtensionCount = instanceExtensionCount,
+		        .ppEnabledExtensionNames = ppInstanceExtensions
 		};
 #if !defined(NDEBUG)
 		constexpr std::array<const char*, 1> ValidationLayer{"VK_LAYER_KHRONOS_validation"};
-		instanceCreateInfo.setPEnabledLayerNames(ValidationLayer);
+		instanceCreateInfo.enabledLayerCount = ValidationLayer.size();
+		instanceCreateInfo.ppEnabledLayerNames = ValidationLayer.data();
 #endif
 		const vk::raii::Instance instance{context, instanceCreateInfo};
 
@@ -88,8 +183,9 @@ namespace
 		}};
 
 		const vk::raii::PhysicalDevices physicalDevices{instance};
-		const auto physicalDeviceIt{std::ranges::find_if(physicalDevices,
-		                                                 [&](const vk::raii::PhysicalDevice& physicalDevice)
+		const auto physicalDeviceIt{std::ranges::find_if(
+		        physicalDevices,
+		        [&](const vk::raii::PhysicalDevice& physicalDevice)
 		{
 			const vk::PhysicalDeviceProperties properties{physicalDevice.getProperties()};
 			if (properties.apiVersion < vk::ApiVersion13)
@@ -102,11 +198,10 @@ namespace
 				return false;
 
 			// TODO: this might be wrong
-			const vk::StructureChain features{
-				physicalDevice.getFeatures2<vk::PhysicalDeviceFeatures2,
-				                            vk::PhysicalDeviceVulkan12Features,
-				                            vk::PhysicalDeviceVulkan13Features>()
-			};
+			const vk::StructureChain features{physicalDevice.getFeatures2<
+			        vk::PhysicalDeviceFeatures2,
+			        vk::PhysicalDeviceVulkan12Features,
+			        vk::PhysicalDeviceVulkan13Features>()};
 			const auto& vulkan12Features{features.get<vk::PhysicalDeviceVulkan12Features>()};
 			const auto& vulkan13Features{features.get<vk::PhysicalDeviceVulkan13Features>()};
 			if (!vulkan12Features.bufferDeviceAddress || !vulkan13Features.dynamicRendering ||
@@ -115,7 +210,8 @@ namespace
 
 			const std::vector queueFamilyProperties{physicalDevice.getQueueFamilyProperties()};
 			return getGraphicsQueueFamily(physicalDevice) != std::numeric_limits<u32>::max();
-		})};
+		}
+		)};
 		if (physicalDeviceIt == physicalDevices.end())
 			ThrowRuntimeError("no compatible physical device found");
 		const vk::raii::PhysicalDevice physicalDevice{*physicalDeviceIt};
@@ -129,21 +225,22 @@ namespace
 			ThrowRuntimeError("FUCKED UP (THIS SHOULD NOT REALLY HAPPEN)");
 		constexpr float graphicsQueuePriority{1.0f};
 		const vk::DeviceQueueCreateInfo graphicsQueueCreateInfo{
-			.queueFamilyIndex = graphicsQueueFamily,
-			.queueCount = 1,
-			.pQueuePriorities = &graphicsQueuePriority
+		        .queueFamilyIndex = graphicsQueueFamily,
+		        .queueCount = 1,
+		        .pQueuePriorities = &graphicsQueuePriority
 		};
 
-		const vk::StructureChain<vk::DeviceCreateInfo,
-		                         vk::PhysicalDeviceVulkan12Features,
-		                         vk::PhysicalDeviceVulkan13Features>
-			deviceCreateInfoChain{
-				{.queueCreateInfoCount = 1,
+		const vk::StructureChain<
+		        vk::DeviceCreateInfo,
+		        vk::PhysicalDeviceVulkan12Features,
+		        vk::PhysicalDeviceVulkan13Features>
+		        deviceCreateInfoChain{
+		                {.queueCreateInfoCount = 1,
 				 .pQueueCreateInfos = &graphicsQueueCreateInfo,
 				 .enabledExtensionCount = 1,
 				 .ppEnabledExtensionNames = &vk::KHRSwapchainExtensionName},
-				{.bufferDeviceAddress = true},
-				{.synchronization2 = true, .dynamicRendering = true}
+		                {.bufferDeviceAddress = true},
+		                {.synchronization2 = true, .dynamicRendering = true}
 		};
 		const vk::raii::Device device{physicalDevice, deviceCreateInfoChain.get<vk::DeviceCreateInfo>()};
 		const vk::raii::Queue graphicsQueue{device, graphicsQueueFamily, 0};
@@ -151,16 +248,16 @@ namespace
 		// GPU-SIDE ALLOCATOR
 
 		const VmaVulkanFunctions vulkanFunctions{
-			.vkGetInstanceProcAddr = instance.getDispatcher()->vkGetInstanceProcAddr,
-			.vkGetDeviceProcAddr = device.getDispatcher()->vkGetDeviceProcAddr
+		        .vkGetInstanceProcAddr = instance.getDispatcher()->vkGetInstanceProcAddr,
+		        .vkGetDeviceProcAddr = device.getDispatcher()->vkGetDeviceProcAddr
 		};
 		const VmaAllocatorCreateInfo allocatorCreateInfo{
-			.flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
-			.physicalDevice = static_cast<VkPhysicalDevice>(*physicalDevice),
-			.device = static_cast<VkDevice>(*device),
-			.pVulkanFunctions = &vulkanFunctions,
-			.instance = static_cast<VkInstance>(*instance),
-			.vulkanApiVersion = vk::ApiVersion13
+		        .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
+		        .physicalDevice = static_cast<VkPhysicalDevice>(*physicalDevice),
+		        .device = static_cast<VkDevice>(*device),
+		        .pVulkanFunctions = &vulkanFunctions,
+		        .instance = static_cast<VkInstance>(*instance),
+		        .vulkanApiVersion = vk::ApiVersion13
 		};
 		VmaAllocator allocator{};
 		if (const VkResult r{vmaCreateAllocator(&allocatorCreateInfo, &allocator)}; r != VK_SUCCESS)
@@ -168,8 +265,9 @@ namespace
 
 		// SWAP CHAIN
 
-		const vk::SurfaceCapabilitiesKHR surfaceCapabilities{physicalDevice.getSurfaceCapabilitiesKHR(
-			*surface)};
+		const vk::SurfaceCapabilitiesKHR surfaceCapabilities{
+		        physicalDevice.getSurfaceCapabilitiesKHR(*surface)
+		};
 		vk::Extent2D swapChainExtent{surfaceCapabilities.currentExtent};
 		if (swapChainExtent.width == std::numeric_limits<u32>::max())
 		{
@@ -182,32 +280,37 @@ namespace
 		}
 
 		const vk::SwapchainCreateInfoKHR swapChainCreateInfo{
-			.surface = *surface,
-			.minImageCount = surfaceCapabilities.minImageCount,
-			.imageFormat = vk::Format::eB8G8R8A8Srgb,
-			.imageColorSpace = vk::ColorSpaceKHR::eSrgbNonlinear,
-			.imageExtent = swapChainExtent,
-			.imageArrayLayers = 1,
-			.imageUsage = vk::ImageUsageFlagBits::eColorAttachment,
-			.preTransform = vk::SurfaceTransformFlagBitsKHR::eIdentity,
-			.compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
-			.presentMode = vk::PresentModeKHR::eFifo
+		        .surface = *surface,
+		        .minImageCount = surfaceCapabilities.minImageCount,
+		        .imageFormat = vk::Format::eB8G8R8A8Srgb,
+		        .imageColorSpace = vk::ColorSpaceKHR::eSrgbNonlinear,
+		        .imageExtent = swapChainExtent,
+		        .imageArrayLayers = 1,
+		        .imageUsage = vk::ImageUsageFlagBits::eColorAttachment,
+		        .preTransform = vk::SurfaceTransformFlagBitsKHR::eIdentity,
+		        .compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
+		        .presentMode = vk::PresentModeKHR::eFifo
 		};
 		const vk::raii::SwapchainKHR swapChain{device, swapChainCreateInfo};
+
 		const std::vector swapChainImages{swapChain.getImages()};
 
 		std::vector<vk::raii::ImageView> swapChainImageViews{};
 		for (const vk::Image image : swapChainImages)
 		{
-			const vk::ImageViewCreateInfo createInfo{
-				.image = image,
-				.viewType = vk::ImageViewType::e2D,
-				.format = swapChainCreateInfo.imageFormat,
-				.subresourceRange = {
-					.aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1
-				}
-			};
-			swapChainImageViews.emplace_back(device, createInfo);
+			swapChainImageViews.emplace_back(
+			        device,
+			        vk::ImageViewCreateInfo{
+			                .image = image,
+			                .viewType = vk::ImageViewType::e2D,
+			                .format = swapChainCreateInfo.imageFormat,
+			                .subresourceRange = {
+			                        .aspectMask = vk::ImageAspectFlagBits::eColor,
+			                        .levelCount = 1,
+			                        .layerCount = 1
+			                }
+			        }
+			);
 		}
 
 		// DEPTH ATTACHMENT
@@ -221,44 +324,337 @@ namespace
 			depthFormatProperties = physicalDevice.getFormatProperties(depthFormat);
 		}
 		const vk::ImageCreateInfo depthImageCreateInfo{
-			.imageType = vk::ImageType::e2D,
-			.format = depthFormat,
-			.extent = {.width = swapChainExtent.width, .height = swapChainExtent.height, .depth = 1},
-			.mipLevels = 1,
-			.arrayLayers = 1,
-			.samples = vk::SampleCountFlagBits::e1,
-			.tiling = vk::ImageTiling::eOptimal,
-			.usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
-			.initialLayout = vk::ImageLayout::eUndefined
+		        .imageType = vk::ImageType::e2D,
+		        .format = depthFormat,
+		        .extent = {.width = swapChainExtent.width, .height = swapChainExtent.height, .depth = 1},
+		        .mipLevels = 1,
+		        .arrayLayers = 1,
+		        .samples = vk::SampleCountFlagBits::e1,
+		        .tiling = vk::ImageTiling::eOptimal,
+		        .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
+		        .initialLayout = vk::ImageLayout::eUndefined
 		};
-		const VmaAllocationCreateInfo depthImageAllocationCreateInfo{
-			.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT, .usage = VMA_MEMORY_USAGE_AUTO
+		constexpr VmaAllocationCreateInfo depthImageAllocationCreateInfo{
+		        .flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT, .usage = VMA_MEMORY_USAGE_AUTO
 		};
 		VkImage rawDepthImage{};
 		VmaAllocation depthImageAllocation{};
-		if (const VkResult r{vmaCreateImage(allocator,
-		                                    reinterpret_cast<const VkImageCreateInfo*>(&depthImageCreateInfo),
-		                                    &depthImageAllocationCreateInfo,
-		                                    &rawDepthImage,
-		                                    &depthImageAllocation,
-		                                    nullptr)};
+		if (const VkResult r{vmaCreateImage(
+		            allocator,
+		            reinterpret_cast<const VkImageCreateInfo*>(&depthImageCreateInfo),
+		            &depthImageAllocationCreateInfo,
+		            &rawDepthImage,
+		            &depthImageAllocation,
+		            nullptr
+		    )};
 		    r != VK_SUCCESS)
 			ThrowRuntimeError("vmaCreateImage - {}", vk::to_string(static_cast<vk::Result>(r)));
 		const vk::Image depthImage{rawDepthImage};
 
-		const vk::ImageViewCreateInfo depthImageViewCreateInfo{
-			.image = depthImage,
-			.viewType = vk::ImageViewType::e2D,
-			.format = depthFormat,
-			.subresourceRange = {
-				.aspectMask = vk::ImageAspectFlagBits::eDepth, .levelCount = 1, .layerCount = 1
-			}
+		const vk::raii::ImageView depthImageView{
+		        device,
+		        vk::ImageViewCreateInfo{
+		                .image = depthImage,
+		                .viewType = vk::ImageViewType::e2D,
+		                .format = depthFormat,
+		                .subresourceRange = {
+		                        .aspectMask = vk::ImageAspectFlagBits::eDepth, .levelCount = 1, .layerCount = 1
+		                }
+		        }
 		};
-		const vk::raii::ImageView depthImageView{device, depthImageViewCreateInfo};
 
-		// MESH AND TEXTURES
+		// GEOMETRY
 
-		// TODO
+		constexpr vk::DeviceSize CubeVertexSize{CubeVertices.size() * sizeof(Vertex)};
+		constexpr vk::DeviceSize CubeIndexSize{CubeIndices.size() * sizeof(u16)};
+		const vk::BufferCreateInfo cubeBufferCreateInfo{
+		        .size = CubeVertexSize + CubeIndexSize,
+		        .usage = vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eIndexBuffer
+		};
+		constexpr VmaAllocationCreateInfo cubeAllocationCreateInfo{
+		        .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+			         VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT |
+			         VMA_ALLOCATION_CREATE_MAPPED_BIT,
+		        .usage = VMA_MEMORY_USAGE_AUTO
+		};
+		VkBuffer rawCubeBuffer{};
+		VmaAllocation cubeAllocation{};
+		VmaAllocationInfo cubeAllocationInfo{};
+		if (const VkResult r{vmaCreateBuffer(
+		            allocator,
+		            reinterpret_cast<const VkBufferCreateInfo*>(&cubeBufferCreateInfo),
+		            &cubeAllocationCreateInfo,
+		            &rawCubeBuffer,
+		            &cubeAllocation,
+		            &cubeAllocationInfo
+		    )};
+		    r != VK_SUCCESS)
+			ThrowRuntimeError("vmaCreateBuffer - {}", vk::to_string(static_cast<vk::Result>(r)));
+
+		std::memcpy(cubeAllocationInfo.pMappedData, CubeVertices.data(), CubeVertexSize);
+		std::memcpy(
+		        static_cast<std::byte*>(cubeAllocationInfo.pMappedData) + CubeVertexSize,
+		        CubeIndices.data(),
+		        CubeIndexSize
+		);
+
+		// UNIFORM
+
+		std::array<Uniform, MaxFramesInFlight> uniforms{};
+		uniforms.fill({{0.0f}, {0.0f}, {0.0f}, {0.0f, 8.0f, 8.0f, 0.0f}, 0});
+
+		std::array<vk::Buffer, MaxFramesInFlight> uniformBuffers{};
+		std::array<VmaAllocation, MaxFramesInFlight> uniformAllocations{};
+		std::array<VmaAllocationInfo, MaxFramesInFlight> uniformAllocationInfos{};
+		std::array<vk::DeviceAddress, MaxFramesInFlight> uniformDeviceAddresses{};
+		for (const auto&& [buffer, allocation, allocationInfo, deviceAddress] : std::views::zip(
+		             uniformBuffers, uniformAllocations, uniformAllocationInfos, uniformDeviceAddresses
+		     ))
+		{
+			constexpr vk::BufferCreateInfo UniformBufferCreateInfo{
+			        .size = sizeof(Uniform), .usage = vk::BufferUsageFlagBits::eShaderDeviceAddress
+			};
+			constexpr VmaAllocationCreateInfo UniformAllocationCreateInfo{
+			        .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+				         VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT |
+				         VMA_ALLOCATION_CREATE_MAPPED_BIT,
+			        .usage = VMA_MEMORY_USAGE_AUTO
+			};
+
+			VkBuffer rawUniformBuffer{};
+			if (const VkResult r{vmaCreateBuffer(
+			            allocator,
+			            reinterpret_cast<const VkBufferCreateInfo*>(&UniformBufferCreateInfo),
+			            &UniformAllocationCreateInfo,
+			            &rawUniformBuffer,
+			            &allocation,
+			            &allocationInfo
+			    )};
+			    r != VK_SUCCESS)
+				ThrowRuntimeError("vmaCreateBuffer - {}", vk::to_string(static_cast<vk::Result>(r)));
+			buffer = rawUniformBuffer;
+
+			deviceAddress = device.getBufferAddress(vk::BufferDeviceAddressInfo{.buffer = buffer});
+		}
+
+		// SYNCHRONIZATION
+
+		std::vector<vk::raii::Fence> fences{};
+		fences.reserve(MaxFramesInFlight);
+		std::vector<vk::raii::Semaphore> imageAcquiredSemaphores{};
+		imageAcquiredSemaphores.reserve(MaxFramesInFlight);
+		for (u32 i{}; i < MaxFramesInFlight; ++i)
+		{
+			fences.emplace_back(device, vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled});
+			imageAcquiredSemaphores.emplace_back(device, vk::SemaphoreCreateInfo{});
+		}
+
+		std::vector<vk::raii::Semaphore> renderCompleteSemaphores{};
+		renderCompleteSemaphores.reserve(swapChainImages.size());
+		for (usz i{}; i < swapChainImages.size(); ++i)
+			renderCompleteSemaphores.emplace_back(device, vk::SemaphoreCreateInfo{});
+
+		// COMMAND POOL AND BUFFERS
+
+		const vk::raii::CommandPool commandPool{
+		        device,
+		        vk::CommandPoolCreateInfo{
+		                .flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
+		                .queueFamilyIndex = graphicsQueueFamily,
+		        }
+		};
+		const vk::raii::CommandBuffers commandBuffers{
+		        device,
+		        vk::CommandBufferAllocateInfo{
+		                .commandPool = *commandPool, .commandBufferCount = MaxFramesInFlight
+		        }
+		};
+
+		// TEXTURE IMAGES
+
+		std::array<vk::Image, TexturePaths.size()> textureImages{};
+		std::array<VmaAllocation, TexturePaths.size()> textureAllocations{};
+
+		std::vector<vk::raii::ImageView> textureImageViews{};
+		textureImageViews.reserve(TexturePaths.size());
+		std::vector<vk::raii::Sampler> textureSamplers{};
+		textureSamplers.reserve(TexturePaths.size());
+
+		for (const auto&& [path, image, allocation] :
+		     std::views::zip(TexturePaths, textureImages, textureAllocations))
+		{
+			SDL_Surface* pImageData{};
+			LoadBmpImage(path, &pImageData);
+
+			// CREATE IMAGE AND VIEW
+
+			const vk::ImageCreateInfo textureImageCreateInfo{
+			        .imageType = vk::ImageType::e2D,
+			        .format = vk::Format::eR8G8B8A8Srgb,
+			        .extent =
+			                {.width = static_cast<u32>(pImageData->w),
+					 .height = static_cast<u32>(pImageData->h),
+					 .depth = 1},
+			        .mipLevels = 1,
+			        .arrayLayers = 1,
+			        .samples = vk::SampleCountFlagBits::e1,
+			        .tiling = vk::ImageTiling::eOptimal,
+			        .usage = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
+			        .initialLayout = vk::ImageLayout::eUndefined
+			};
+			constexpr VmaAllocationCreateInfo textureAllocationCreateInfo{.usage = VMA_MEMORY_USAGE_AUTO};
+
+			VkImage rawTextureImage{};
+			if (const VkResult r{vmaCreateImage(
+			            allocator,
+			            reinterpret_cast<const VkImageCreateInfo*>(&textureImageCreateInfo),
+			            &textureAllocationCreateInfo,
+			            &rawTextureImage,
+			            &allocation,
+			            nullptr
+			    )};
+			    r != VK_SUCCESS)
+				ThrowRuntimeError("vmaCreateImage - {}", vk::to_string(static_cast<vk::Result>(r)));
+			image = rawTextureImage;
+
+			textureImageViews.emplace_back(
+			        device,
+			        vk::ImageViewCreateInfo{
+			                .image = image,
+			                .viewType = vk::ImageViewType::e2D,
+			                .format = textureImageCreateInfo.format,
+			                .subresourceRange = {
+			                        .aspectMask = vk::ImageAspectFlagBits::eColor,
+			                        .levelCount = 1,
+			                        .layerCount = 1
+			                }
+			        }
+			);
+
+			// CREATE STAGING BUFFER
+
+			const auto imageDataSize{static_cast<vk::DeviceSize>(pImageData->h * pImageData->pitch)};
+			const vk::BufferCreateInfo stagingBufferCreateInfo{
+			        .size = imageDataSize, .usage = vk::BufferUsageFlagBits::eTransferSrc
+			};
+			constexpr VmaAllocationCreateInfo stagingBufferAllocationCreateInfo{
+			        .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+				         VMA_ALLOCATION_CREATE_MAPPED_BIT,
+			        .usage = VMA_MEMORY_USAGE_AUTO
+			};
+			VkBuffer rawStagingBuffer{};
+			VmaAllocation stagingBufferAllocation{};
+			VmaAllocationInfo stagingBufferAllocationInfo{};
+			if (const VkResult r{vmaCreateBuffer(
+			            allocator,
+			            reinterpret_cast<const VkBufferCreateInfo*>(&stagingBufferCreateInfo),
+			            &stagingBufferAllocationCreateInfo,
+			            &rawStagingBuffer,
+			            &stagingBufferAllocation,
+			            &stagingBufferAllocationInfo
+			    )};
+			    r != VK_SUCCESS)
+				ThrowRuntimeError("vmaCreateBuffer - {}", vk::to_string(static_cast<vk::Result>(r)));
+
+			const vk::Buffer stagingBuffer{rawStagingBuffer};
+			std::memcpy(stagingBufferAllocationInfo.pMappedData, pImageData->pixels, imageDataSize);
+
+			// RECORD COMMANDS
+
+			const vk::raii::Fence tmpFence{device, vk::FenceCreateInfo{}};
+			const vk::raii::CommandBuffer tmpCommandBuffer{std::move(
+			        vk::raii::CommandBuffers{
+			                device,
+			                vk::CommandBufferAllocateInfo{
+			                        .commandPool = commandPool, .commandBufferCount = 1
+			                }
+			        }
+			                .front()
+			)};
+
+			tmpCommandBuffer.begin(
+			        vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit}
+			);
+			const vk::ImageMemoryBarrier2 imageTransferBarrier{
+			        .srcStageMask = vk::PipelineStageFlagBits2::eNone,
+			        .srcAccessMask = vk::AccessFlagBits2::eNone,
+			        .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
+			        .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
+			        .oldLayout = vk::ImageLayout::eUndefined,
+			        .newLayout = vk::ImageLayout::eTransferDstOptimal,
+			        .image = image,
+			        .subresourceRange = {
+			                .aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1
+			        }
+			};
+			tmpCommandBuffer.pipelineBarrier2(
+			        vk::DependencyInfo{
+			                .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &imageTransferBarrier
+			        }
+			);
+			tmpCommandBuffer.copyBufferToImage(
+			        stagingBuffer,
+			        image,
+			        vk::ImageLayout::eTransferDstOptimal,
+			        vk::BufferImageCopy{
+			                .imageSubresource =
+			                        {.aspectMask = vk::ImageAspectFlagBits::eColor,
+						 .mipLevel = 1,
+						 .layerCount = 1},
+			                .imageExtent = {
+			                        .width = static_cast<u32>(pImageData->w),
+			                        .height = static_cast<u32>(pImageData->h),
+			                        .depth = 1
+			                }
+			        }
+			);
+			const vk::ImageMemoryBarrier2 imageReadBarrier{
+			        .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
+			        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+			        .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+			        .dstAccessMask = vk::AccessFlagBits2::eShaderRead,
+			        .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+			        .newLayout = vk::ImageLayout::eReadOnlyOptimal,
+			        .image = image,
+			        .subresourceRange = {
+			                .aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1
+			        }
+			};
+			tmpCommandBuffer.pipelineBarrier2(
+			        vk::DependencyInfo{
+			                .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &imageReadBarrier
+			        }
+			);
+			tmpCommandBuffer.end();
+
+			// SUBMIT COMMANDS
+
+			const vk::CommandBufferSubmitInfo tmpSubmitInfo{.commandBuffer = tmpCommandBuffer};
+			graphicsQueue.submit2(
+			        vk::SubmitInfo2{.commandBufferInfoCount = 1, .pCommandBufferInfos = &tmpSubmitInfo},
+			        tmpFence
+			);
+			std::ignore = device.waitForFences(*tmpFence, true, std::numeric_limits<u64>::max());
+
+			// CREATE SAMPLER
+
+			textureSamplers.emplace_back(
+			        device,
+			        vk::SamplerCreateInfo{
+			                .magFilter = vk::Filter::eLinear,
+			                .minFilter = vk::Filter::eLinear,
+			                .mipmapMode = vk::SamplerMipmapMode::eLinear,
+			                .anisotropyEnable = true,
+			                .maxAnisotropy = 8.0f,
+			                .maxLod = 1
+			        }
+			);
+
+			// DESTRUCTION
+
+			vmaDestroyBuffer(allocator, rawStagingBuffer, stagingBufferAllocation);
+			SDL_DestroySurface(pImageData);
+		}
 
 		// MAIN LOOP
 
@@ -278,7 +674,13 @@ namespace
 
 		// DESTRUCTION
 
+		for (const auto&& [image, allocation] : std::views::zip(textureImages, textureAllocations))
+			vmaDestroyImage(allocator, static_cast<VkImage>(image), allocation);
+		for (const auto&& [buffer, allocation] : std::views::zip(uniformBuffers, uniformAllocations))
+			vmaDestroyBuffer(allocator, static_cast<VkBuffer>(buffer), allocation);
+		vmaDestroyBuffer(allocator, rawCubeBuffer, cubeAllocation);
 		vmaDestroyImage(allocator, rawDepthImage, depthImageAllocation);
+		vmaDestroyAllocator(allocator);
 	}
 
 	void Demo()

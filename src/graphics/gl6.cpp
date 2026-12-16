@@ -35,23 +35,23 @@ class Gl final
 	};
 
 	static constexpr auto VertexData{std::to_array<GLfloat>({
-		+0.5f, +0.5f, 0.0f, 1.0f, 1.0f, // top-right
-		+0.5f, -0.5f, 0.0f, 1.0f, 0.0f, // bottom-right
-		-0.5f, -0.5f, 0.0f, 0.0f, 0.0f, // bottom-left
-		-0.5f, +0.5f, 0.0f, 0.0f, 1.0f, // top-left
+	        +0.5f, +0.5f, 0.0f, 1.0f, 1.0f, // top-right
+	        +0.5f, -0.5f, 0.0f, 1.0f, 0.0f, // bottom-right
+	        -0.5f, -0.5f, 0.0f, 0.0f, 0.0f, // bottom-left
+	        -0.5f, +0.5f, 0.0f, 0.0f, 1.0f, // top-left
 	})};
 
 	static constexpr auto ElementData{std::to_array<GLuint>({
-		0,
-		1,
-		3, // 1st
-		1,
-		2,
-		3, // 2nd
+	        0,
+	        1,
+	        3, // 1st
+	        1,
+	        2,
+	        3, // 2nd
 	})};
 
 	static constexpr std::string_view VertexShaderSource{
-		R"(
+	        R"(
 		#version 410 core
 		layout (location = 0) in vec3 InPosition;
 		layout (location = 1) in vec2 InUv;
@@ -66,7 +66,7 @@ class Gl final
 	};
 
 	static constexpr std::string_view FragmentShaderSource{
-		R"(
+	        R"(
 		#version 410 core
 		out vec4 OutColor;
 		in vec2 Uv;
@@ -100,8 +100,9 @@ class Gl final
 			glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLength);
 			if (logLength > 1)
 			{
-				const auto pLog{std::make_unique_for_overwrite<char[]>(
-					static_cast<std::size_t>(logLength))};
+				const auto pLog{
+				        std::make_unique_for_overwrite<char[]>(static_cast<std::size_t>(logLength))
+				};
 				glGetShaderInfoLog(shader, logLength, nullptr, pLog.get());
 				throw std::runtime_error{std::format("glCompileShader - {}", pLog.get())};
 			}
@@ -121,8 +122,9 @@ class Gl final
 			glGetProgramiv(program, GL_INFO_LOG_LENGTH, &logLength);
 			if (logLength > 1)
 			{
-				const auto pLog{std::make_unique_for_overwrite<char[]>(
-					static_cast<std::size_t>(logLength))};
+				const auto pLog{
+				        std::make_unique_for_overwrite<char[]>(static_cast<std::size_t>(logLength))
+				};
 				glGetProgramInfoLog(program, logLength, nullptr, pLog.get());
 				throw std::runtime_error{std::format("glLinkProgram - {}", pLog.get())};
 			}
@@ -204,7 +206,8 @@ public:
 		glGenTextures(1, &_textureBrick);
 		glBindTexture(GL_TEXTURE_2D, _textureBrick);
 		glTexImage2D(
-			GL_TEXTURE_2D, 0, GL_RGBA, pBrick->w, pBrick->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pBrick->pixels);
+		        GL_TEXTURE_2D, 0, GL_RGBA, pBrick->w, pBrick->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pBrick->pixels
+		);
 		glGenerateMipmap(GL_TEXTURE_2D);
 
 		glActiveTexture(GL_TEXTURE1);
@@ -216,15 +219,17 @@ public:
 
 		glGenTextures(1, &_textureGraffiti);
 		glBindTexture(GL_TEXTURE_2D, _textureGraffiti);
-		glTexImage2D(GL_TEXTURE_2D,
-		             0,
-		             GL_RGBA,
-		             pGraffiti->w,
-		             pGraffiti->h,
-		             0,
-		             GL_RGBA,
-		             GL_UNSIGNED_BYTE,
-		             pGraffiti->pixels);
+		glTexImage2D(
+		        GL_TEXTURE_2D,
+		        0,
+		        GL_RGBA,
+		        pGraffiti->w,
+		        pGraffiti->h,
+		        0,
+		        GL_RGBA,
+		        GL_UNSIGNED_BYTE,
+		        pGraffiti->pixels
+		);
 		glGenerateMipmap(GL_TEXTURE_2D);
 
 		const GLuint vertexShader{glCreateShader(GL_VERTEX_SHADER)};
@@ -254,15 +259,15 @@ public:
 
 		glGenBuffers(1, &_elementBuffer);
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, _elementBuffer);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-		             ElementData.size() * sizeof(GLuint),
-		             ElementData.data(),
-		             GL_STATIC_DRAW);
+		glBufferData(
+		        GL_ELEMENT_ARRAY_BUFFER, ElementData.size() * sizeof(GLuint), ElementData.data(), GL_STATIC_DRAW
+		);
 
 		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), static_cast<void*>(0));
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(
-			1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), std::bit_cast<void*>(3 * sizeof(GLfloat)));
+		        1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), std::bit_cast<void*>(3 * sizeof(GLfloat))
+		);
 		glEnableVertexAttribArray(1);
 	}
 
@@ -306,10 +311,11 @@ public:
 			glm::mat4 transform{1.0f};
 			transform = glm::translate(transform, glm::vec3{0.5f, 0.5f, 0.0f});
 			transform =
-				glm::rotate(transform, static_cast<float>(SDL_GetTicks()), glm::vec3{0.0f, 0.0f, 1.0f});
+			        glm::rotate(transform, static_cast<float>(SDL_GetTicks()), glm::vec3{0.0f, 0.0f, 1.0f});
 			transform = glm::scale(transform, glm::vec3{0.8f});
 			glUniformMatrix4fv(
-				glGetUniformLocation(_program, "Transform"), 1, GL_FALSE, glm::value_ptr(transform));
+			        glGetUniformLocation(_program, "Transform"), 1, GL_FALSE, glm::value_ptr(transform)
+			);
 
 			glActiveTexture(GL_TEXTURE0);
 			glBindTexture(GL_TEXTURE_2D, _textureBrick);

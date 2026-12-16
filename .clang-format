@@ -10,8 +10,13 @@ AllowShortFunctionsOnASingleLine:
   Other: false
 BreakAfterAttributes: Always
 BreakAfterOpenBracketBracedList: true
+BreakAfterOpenBracketFunction: true
+BreakAfterOpenBracketIf: true
+BreakAfterOpenBracketLoop: true
+BreakAfterOpenBracketSwitch: true
 BreakBeforeBraces: Allman
 BreakBeforeCloseBracketBracedList: true
+BreakBeforeCloseBracketFunction: true
 BreakTemplateDeclarations: Yes
 ColumnLimit: 120
 ContinuationIndentWidth: 8
@@ -34,4 +39,4 @@ RemoveEmptyLinesInUnwrappedLines: true
 RemoveSemicolon: true
 Standard: c++23
 TabWidth: 8
-UseTab: AlignWithSpaces
+UseTab: ForIndentation

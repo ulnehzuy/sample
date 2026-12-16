@@ -44,16 +44,17 @@ public:
 		glBindBuffer(GL_ARRAY_BUFFER, _bufferStorage[0]);
 		glBufferData(GL_ARRAY_BUFFER, vertexData.size() * sizeof(GLfloat), vertexData.data(), GL_STATIC_DRAW);
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, _bufferStorage[1]);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-		             elementData.size() * sizeof(GLuint),
-		             elementData.data(),
-		             GL_STATIC_DRAW);
+		glBufferData(
+		        GL_ELEMENT_ARRAY_BUFFER, elementData.size() * sizeof(GLuint), elementData.data(), GL_STATIC_DRAW
+		);
 
 		glVertexAttribPointer(
-			0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), std::bit_cast<void*>(uintptr_t{0}));
+		        0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), std::bit_cast<void*>(uintptr_t{0})
+		);
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(
-			1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), std::bit_cast<void*>(3 * sizeof(GLfloat)));
+		        1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(GLfloat), std::bit_cast<void*>(3 * sizeof(GLfloat))
+		);
 		glEnableVertexAttribArray(1);
 
 		_vertexCount = static_cast<GLsizei>(vertexData.size());
@@ -201,15 +202,17 @@ public:
 
 		glGenTextures(1, &_texture);
 		glBindTexture(GL_TEXTURE_2D, _texture);
-		glTexImage2D(GL_TEXTURE_2D,
-		             0,
-		             GL_RGBA,
-		             pImage32->w,
-		             pImage32->h,
-		             0,
-		             GL_RGBA,
-		             GL_UNSIGNED_BYTE,
-		             pImage32->pixels);
+		glTexImage2D(
+		        GL_TEXTURE_2D,
+		        0,
+		        GL_RGBA,
+		        pImage32->w,
+		        pImage32->h,
+		        0,
+		        GL_RGBA,
+		        GL_UNSIGNED_BYTE,
+		        pImage32->pixels
+		);
 		glGenerateMipmap(GL_TEXTURE_2D);
 
 		SDL_DestroySurface(pImage32);
@@ -236,191 +239,191 @@ public:
 class GApp final
 {
 	static constexpr auto VertexBufferData{std::to_array<GLfloat>({
-		// front (+Z)
-		+0.5f,
-		+0.5f,
-		+0.5f,
-		1.0f,
-		1.0f, // top-right
-		+0.5f,
-		-0.5f,
-		+0.5f,
-		1.0f,
-		0.0f, // bottom-right
-		-0.5f,
-		-0.5f,
-		+0.5f,
-		0.0f,
-		0.0f, // bottom-left
-		-0.5f,
-		+0.5f,
-		+0.5f,
-		0.0f,
-		1.0f, // top-left
+	        // front (+Z)
+	        +0.5f,
+	        +0.5f,
+	        +0.5f,
+	        1.0f,
+	        1.0f, // top-right
+	        +0.5f,
+	        -0.5f,
+	        +0.5f,
+	        1.0f,
+	        0.0f, // bottom-right
+	        -0.5f,
+	        -0.5f,
+	        +0.5f,
+	        0.0f,
+	        0.0f, // bottom-left
+	        -0.5f,
+	        +0.5f,
+	        +0.5f,
+	        0.0f,
+	        1.0f, // top-left
 
 		// back (-Z)
-		-0.5f,
-		+0.5f,
-		-0.5f,
-		1.0f,
-		1.0f,
-		-0.5f,
-		-0.5f,
-		-0.5f,
-		1.0f,
-		0.0f,
-		+0.5f,
-		-0.5f,
-		-0.5f,
-		0.0f,
-		0.0f,
-		+0.5f,
-		+0.5f,
-		-0.5f,
-		0.0f,
-		1.0f,
+	        -0.5f,
+	        +0.5f,
+	        -0.5f,
+	        1.0f,
+	        1.0f,
+	        -0.5f,
+	        -0.5f,
+	        -0.5f,
+	        1.0f,
+	        0.0f,
+	        +0.5f,
+	        -0.5f,
+	        -0.5f,
+	        0.0f,
+	        0.0f,
+	        +0.5f,
+	        +0.5f,
+	        -0.5f,
+	        0.0f,
+	        1.0f,
 
-		// right
-		+0.5f,
-		+0.5f,
-		-0.5f,
-		1.0f,
-		1.0f,
-		+0.5f,
-		-0.5f,
-		-0.5f,
-		1.0f,
-		0.0f,
-		+0.5f,
-		-0.5f,
-		+0.5f,
-		0.0f,
-		0.0f,
-		+0.5f,
-		+0.5f,
-		+0.5f,
-		0.0f,
-		1.0f,
+	        // right
+	        +0.5f,
+	        +0.5f,
+	        -0.5f,
+	        1.0f,
+	        1.0f,
+	        +0.5f,
+	        -0.5f,
+	        -0.5f,
+	        1.0f,
+	        0.0f,
+	        +0.5f,
+	        -0.5f,
+	        +0.5f,
+	        0.0f,
+	        0.0f,
+	        +0.5f,
+	        +0.5f,
+	        +0.5f,
+	        0.0f,
+	        1.0f,
 
-		// left
-		-0.5f,
-		+0.5f,
-		+0.5f,
-		1.0f,
-		1.0f,
-		-0.5f,
-		-0.5f,
-		+0.5f,
-		1.0f,
-		0.0f,
-		-0.5f,
-		-0.5f,
-		-0.5f,
-		0.0f,
-		0.0f,
-		-0.5f,
-		+0.5f,
-		-0.5f,
-		0.0f,
-		1.0f,
+	        // left
+	        -0.5f,
+	        +0.5f,
+	        +0.5f,
+	        1.0f,
+	        1.0f,
+	        -0.5f,
+	        -0.5f,
+	        +0.5f,
+	        1.0f,
+	        0.0f,
+	        -0.5f,
+	        -0.5f,
+	        -0.5f,
+	        0.0f,
+	        0.0f,
+	        -0.5f,
+	        +0.5f,
+	        -0.5f,
+	        0.0f,
+	        1.0f,
 
-		// top
-		-0.5f,
-		+0.5f,
-		-0.5f,
-		1.0f,
-		1.0f,
-		-0.5f,
-		+0.5f,
-		+0.5f,
-		1.0f,
-		0.0f,
-		+0.5f,
-		+0.5f,
-		+0.5f,
-		0.0f,
-		0.0f,
-		+0.5f,
-		+0.5f,
-		-0.5f,
-		0.0f,
-		1.0f,
+	        // top
+	        -0.5f,
+	        +0.5f,
+	        -0.5f,
+	        1.0f,
+	        1.0f,
+	        -0.5f,
+	        +0.5f,
+	        +0.5f,
+	        1.0f,
+	        0.0f,
+	        +0.5f,
+	        +0.5f,
+	        +0.5f,
+	        0.0f,
+	        0.0f,
+	        +0.5f,
+	        +0.5f,
+	        -0.5f,
+	        0.0f,
+	        1.0f,
 
-		// bottom
-		-0.5f,
-		-0.5f,
-		+0.5f,
-		1.0f,
-		1.0f,
-		-0.5f,
-		-0.5f,
-		-0.5f,
-		1.0f,
-		0.0f,
-		+0.5f,
-		-0.5f,
-		-0.5f,
-		0.0f,
-		0.0f,
-		+0.5f,
-		-0.5f,
-		+0.5f,
-		0.0f,
-		1.0f,
+	        // bottom
+	        -0.5f,
+	        -0.5f,
+	        +0.5f,
+	        1.0f,
+	        1.0f,
+	        -0.5f,
+	        -0.5f,
+	        -0.5f,
+	        1.0f,
+	        0.0f,
+	        +0.5f,
+	        -0.5f,
+	        -0.5f,
+	        0.0f,
+	        0.0f,
+	        +0.5f,
+	        -0.5f,
+	        +0.5f,
+	        0.0f,
+	        1.0f,
 	})};
 
 	static constexpr auto ElementBufferData{std::to_array<GLuint>({
-		// front (+Z)
-		0,
-		3,
-		1,
-		1,
-		3,
-		2,
+	        // front (+Z)
+	        0,
+	        3,
+	        1,
+	        1,
+	        3,
+	        2,
 
-		// back (-Z)
-		4,
-		7,
-		5,
-		5,
-		7,
-		6,
+	        // back (-Z)
+	        4,
+	        7,
+	        5,
+	        5,
+	        7,
+	        6,
 
-		// right (+X)
-		8,
-		11,
-		9,
-		9,
-		11,
-		10,
+	        // right (+X)
+	        8,
+	        11,
+	        9,
+	        9,
+	        11,
+	        10,
 
-		// left (-X)
-		12,
-		15,
-		13,
-		13,
-		15,
-		14,
+	        // left (-X)
+	        12,
+	        15,
+	        13,
+	        13,
+	        15,
+	        14,
 
-		// top (+Y)
-		16,
-		17,
-		19,
-		17,
-		18,
-		19,
+	        // top (+Y)
+	        16,
+	        17,
+	        19,
+	        17,
+	        18,
+	        19,
 
-		// bottom (-Y)
-		20,
-		21,
-		23,
-		21,
-		22,
-		23,
+	        // bottom (-Y)
+	        20,
+	        21,
+	        23,
+	        21,
+	        22,
+	        23,
 	})};
 
 	static constexpr std::string_view VertexShaderSource{
-		R"(
+	        R"(
 		#version 410 core
 		layout (location = 0) in vec3 InPosition;
 		layout (location = 1) in vec2 InUv;
@@ -440,7 +443,7 @@ class GApp final
 	};
 
 	static constexpr std::string_view FragmentShaderSource{
-		R"(
+	        R"(
 		#version 410 core
 		out vec4 OutColor;
 		in vec2 Uv;
@@ -473,8 +476,9 @@ class GApp final
 	static std::array<glm::vec3, N> GetRandomizedPositions()
 	{
 		std::array<glm::vec3, N> positions{};
-		std::ranges::generate(positions,
-		                      []()
+		std::ranges::generate(
+		        positions,
+		        []()
 		{
 			static std::random_device randomDevice{};
 			static std::mt19937 randomGenerator{randomDevice()};
@@ -487,7 +491,8 @@ class GApp final
 			const float z{zDistribution(randomGenerator)};
 
 			return glm::vec3{x, y, z};
-		});
+		}
+		);
 		return positions;
 	}
 
@@ -562,10 +567,9 @@ public:
 		GLuint positionBuffer{};
 		glGenBuffers(1, &positionBuffer);
 		glBindBuffer(GL_ARRAY_BUFFER, positionBuffer);
-		glBufferData(GL_ARRAY_BUFFER,
-		             cubePositions.size() * sizeof(glm::vec3),
-		             cubePositions.data(),
-		             GL_STATIC_DRAW);
+		glBufferData(
+		        GL_ARRAY_BUFFER, cubePositions.size() * sizeof(glm::vec3), cubePositions.data(), GL_STATIC_DRAW
+		);
 		glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(GLfloat), nullptr);
 		glEnableVertexAttribArray(2);
 		glVertexAttribDivisor(2, 1);

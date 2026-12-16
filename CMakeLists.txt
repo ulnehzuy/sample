@@ -41,4 +41,4 @@ if(SAMPLE_BUILD_GRAPHICS)
 	target_link_libraries(vk2026 PRIVATE SDL3::SDL3)
 endif()
 
-include_directories(SYSTEM extern)
+include_directories(SYSTEM extern extern/vulkan)

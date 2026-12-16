@@ -22,19 +22,19 @@
 class Gl final
 {
 	static constexpr auto VertexData{std::to_array<GLfloat>({
-		-0.5,
-		-0.5,
-		0.0, // bottom-left
-		+0.5,
-		-0.5,
-		0.0, // bottom-right
-		+0.0,
-		+0.5,
-		0.0, // top-center
+	        -0.5,
+	        -0.5,
+	        0.0, // bottom-left
+	        +0.5,
+	        -0.5,
+	        0.0, // bottom-right
+	        +0.0,
+	        +0.5,
+	        0.0, // top-center
 	})};
 
 	static constexpr std::string_view VertexShaderSource{
-		R"(
+	        R"(
 		#version 410 core
 		layout (location = 0) in vec3 InPosition;
 		void main()
@@ -45,7 +45,7 @@ class Gl final
 	};
 
 	static constexpr std::string_view FragmentShaderSource{
-		R"(
+	        R"(
 		#version 410 core
 		out vec4 OutColor;
 		void main()
@@ -73,8 +73,9 @@ class Gl final
 			glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLength);
 			if (logLength > 1)
 			{
-				const auto pLog{std::make_unique_for_overwrite<char[]>(
-					static_cast<std::size_t>(logLength))};
+				const auto pLog{
+				        std::make_unique_for_overwrite<char[]>(static_cast<std::size_t>(logLength))
+				};
 				glGetShaderInfoLog(shader, logLength, nullptr, pLog.get());
 				throw std::runtime_error{std::format("glCompileShader - {}", pLog.get())};
 			}
@@ -94,8 +95,9 @@ class Gl final
 			glGetProgramiv(program, GL_INFO_LOG_LENGTH, &logLength);
 			if (logLength > 1)
 			{
-				const auto pLog{std::make_unique_for_overwrite<char[]>(
-					static_cast<std::size_t>(logLength))};
+				const auto pLog{
+				        std::make_unique_for_overwrite<char[]>(static_cast<std::size_t>(logLength))
+				};
 				glGetProgramInfoLog(program, logLength, nullptr, pLog.get());
 				throw std::runtime_error{std::format("glLinkProgram - {}", pLog.get())};
 			}

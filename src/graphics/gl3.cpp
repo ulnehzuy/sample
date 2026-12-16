@@ -22,23 +22,23 @@
 class Gl final
 {
 	static constexpr auto VertexData{std::to_array<GLfloat>({
-		+0.5f, +0.5f, 0.0f, 1.0f, 0.0f, 0.0f, // top-right
-		+0.5f, -0.5f, 0.0f, 0.0f, 1.0f, 0.0f, // bottom-right
-		-0.5f, -0.5f, 0.0f, 0.0f, 0.0f, 1.0f, // bottom-left
-		-0.5f, +0.5f, 0.0f, 0.0f, 0.0f, 0.0f, // top-left
+	        +0.5f, +0.5f, 0.0f, 1.0f, 0.0f, 0.0f, // top-right
+	        +0.5f, -0.5f, 0.0f, 0.0f, 1.0f, 0.0f, // bottom-right
+	        -0.5f, -0.5f, 0.0f, 0.0f, 0.0f, 1.0f, // bottom-left
+	        -0.5f, +0.5f, 0.0f, 0.0f, 0.0f, 0.0f, // top-left
 	})};
 
 	static constexpr auto ElementData{std::to_array<GLuint>({
-		0,
-		1,
-		3, // 1st
-		1,
-		2,
-		3, // 2nd
+	        0,
+	        1,
+	        3, // 1st
+	        1,
+	        2,
+	        3, // 2nd
 	})};
 
 	static constexpr std::string_view VertexShaderSource{
-		R"(
+	        R"(
 		#version 410 core
 		layout (location = 0) in vec3 InPosition;
 		layout (location = 1) in vec3 InColor;
@@ -52,7 +52,7 @@ class Gl final
 	};
 
 	static constexpr std::string_view FragmentShaderSource{
-		R"(
+	        R"(
 		#version 410 core
 		out vec4 OutColor;
 		in vec3 Color;
@@ -82,8 +82,9 @@ class Gl final
 			glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLength);
 			if (logLength > 1)
 			{
-				const auto pLog{std::make_unique_for_overwrite<char[]>(
-					static_cast<std::size_t>(logLength))};
+				const auto pLog{
+				        std::make_unique_for_overwrite<char[]>(static_cast<std::size_t>(logLength))
+				};
 				glGetShaderInfoLog(shader, logLength, nullptr, pLog.get());
 				throw std::runtime_error{std::format("glCompileShader - {}", pLog.get())};
 			}
@@ -103,8 +104,9 @@ class Gl final
 			glGetProgramiv(program, GL_INFO_LOG_LENGTH, &logLength);
 			if (logLength > 1)
 			{
-				const auto pLog{std::make_unique_for_overwrite<char[]>(
-					static_cast<std::size_t>(logLength))};
+				const auto pLog{
+				        std::make_unique_for_overwrite<char[]>(static_cast<std::size_t>(logLength))
+				};
 				glGetProgramInfoLog(program, logLength, nullptr, pLog.get());
 				throw std::runtime_error{std::format("glLinkProgram - {}", pLog.get())};
 			}
@@ -179,15 +181,15 @@ public:
 
 		glGenBuffers(1, &_elementBuffer);
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, _elementBuffer);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-		             ElementData.size() * sizeof(GLuint),
-		             ElementData.data(),
-		             GL_STATIC_DRAW);
+		glBufferData(
+		        GL_ELEMENT_ARRAY_BUFFER, ElementData.size() * sizeof(GLuint), ElementData.data(), GL_STATIC_DRAW
+		);
 
 		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), static_cast<void*>(0));
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(
-			1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
+		        1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat))
+		);
 		glEnableVertexAttribArray(1);
 	}
 
