@@ -51,8 +51,8 @@ namespace
 		glm::mat4 projection;
 		glm::mat4 view;
 		glm::mat4 model;
-		glm::vec4 lightSource;
-		u16 textureVariant;
+		glm::vec3 lightSource;
+		u32 textureVariant;
 	};
 
 	// mutable normal
@@ -129,18 +129,6 @@ namespace
 	void ThrowRuntimeError(std::format_string<Ts...> format, Ts&&... values)
 	{
 		throw std::runtime_error{std::format(format, std::forward<Ts>(values)...)};
-	}
-
-	// surface should be externally managed
-	void LoadBmpImage(const char* pPath, SDL_Surface** ppSurface)
-	{
-		SDL_Surface* pSurface{SDL_LoadBMP(pPath)};
-		if (!pSurface)
-			ThrowRuntimeError("SDL_LoadBMP - {}", SDL_GetError());
-		*ppSurface = SDL_ConvertSurface(pSurface, SDL_PIXELFORMAT_RGBA32);
-		SDL_DestroySurface(pSurface);
-		if (!*ppSurface)
-			ThrowRuntimeError("SDL_ConvertSurface - {}", SDL_GetError());
 	}
 
 	void DemoMain(SDL_Window* pWindow)
@@ -220,6 +208,8 @@ namespace
 			const auto& vulkan13Features{features.get<vk::PhysicalDeviceVulkan13Features>()};
 			if (!features2.features.samplerAnisotropy || !vulkan12Features.bufferDeviceAddress ||
 			    !vulkan12Features.descriptorBindingVariableDescriptorCount ||
+			    !vulkan12Features.runtimeDescriptorArray ||
+			    !vulkan12Features.shaderSampledImageArrayNonUniformIndexing ||
 			    !vulkan13Features.dynamicRendering || !vulkan13Features.synchronization2)
 				return false;
 
@@ -269,7 +259,9 @@ namespace
 		                                },
 		                },
 		                {
+		                        .shaderSampledImageArrayNonUniformIndexing = true,
 		                        .descriptorBindingVariableDescriptorCount = true,
+		                        .runtimeDescriptorArray = true,
 		                        .bufferDeviceAddress = true,
 		                },
 		                {
@@ -437,6 +429,7 @@ namespace
 		    r != VK_SUCCESS)
 			ThrowRuntimeError("vmaCreateBuffer - {}", vk::to_string(static_cast<vk::Result>(r)));
 
+		const vk::Buffer cubeBuffer{rawCubeBuffer};
 		std::memcpy(cubeAllocationInfo.pMappedData, CubeVertices.data(), CubeVertexSize);
 		std::memcpy(
 		        static_cast<std::byte*>(cubeAllocationInfo.pMappedData) + CubeVertexSize,
@@ -445,15 +438,6 @@ namespace
 		);
 
 		// UNIFORM
-
-		std::array<Uniform, MaxFramesInFlight> uniforms{};
-		uniforms.fill({
-		        {0.0f},
-		        {0.0f},
-		        {0.0f},
-		        {0.0f, 8.0f, 8.0f, 0.0f},
-		        0,
-		});
 
 		std::array<vk::Buffer, MaxFramesInFlight> uniformBuffers{};
 		std::array<VmaAllocation, MaxFramesInFlight> uniformAllocations{};
@@ -547,8 +531,13 @@ namespace
 		for (const auto&& [path, image, allocation, descriptorImageInfo] :
 		     std::views::zip(TexturePaths, textureImages, textureAllocations, textureDescriptorImageInfos))
 		{
-			SDL_Surface* pImageData{};
-			LoadBmpImage(path, &pImageData);
+			SDL_Surface* pRawImageData{SDL_LoadBMP(path)};
+			if (!path)
+				ThrowRuntimeError("SDL_LoadBMP - {}", SDL_GetError());
+			SDL_Surface* pImageData{SDL_ConvertSurface(pRawImageData, SDL_PIXELFORMAT_RGBA32)};
+			SDL_DestroySurface(pRawImageData);
+			if (!pImageData)
+				ThrowRuntimeError("SDL_ConvertSurface - {}", SDL_GetError());
 
 			// CREATE IMAGE AND VIEW
 
@@ -718,6 +707,7 @@ namespace
 			        },
 			        tmpFence
 			);
+			// it won't actually return, right?
 			std::ignore = device.waitForFences(*tmpFence, true, std::numeric_limits<u64>::max());
 
 			// CREATE SAMPLER AND DESCRIPTOR INFO
@@ -725,9 +715,9 @@ namespace
 			textureSamplers.emplace_back(
 			        device,
 			        vk::SamplerCreateInfo{
-			                .magFilter = vk::Filter::eLinear,
-			                .minFilter = vk::Filter::eLinear,
-			                .mipmapMode = vk::SamplerMipmapMode::eLinear,
+			                .magFilter = vk::Filter::eNearest,
+			                .minFilter = vk::Filter::eNearest,
+			                .mipmapMode = vk::SamplerMipmapMode::eNearest,
 			                .anisotropyEnable = true,
 			                .maxAnisotropy = 8.0f,
 			                .maxLod = 1,
@@ -830,38 +820,398 @@ namespace
 		        device,
 		        vk::PipelineLayoutCreateInfo{
 		                .setLayoutCount = 1,
-		                .pSetLayouts = &textureDescriptorSetLayout,
+		                .pSetLayouts = &*textureDescriptorSetLayout,
 		                .pushConstantRangeCount = 1,
 		                .pPushConstantRanges = &PushConstantRange,
 		        }
 		};
 
+		constexpr vk::VertexInputBindingDescription VertexBinding{
+		        .stride = sizeof(Vertex),
+		        .inputRate = vk::VertexInputRate::eVertex,
+		};
+		constexpr std::array VertexAttributes{
+		        vk::VertexInputAttributeDescription{
+		                .location = 0,
+		                .format = vk::Format::eR32G32B32Sfloat,
+		        },
+		        vk::VertexInputAttributeDescription{
+		                .location = 1,
+		                .format = vk::Format::eR32G32B32Sfloat,
+		                .offset = offsetof(Vertex, normal),
+		        },
+		        vk::VertexInputAttributeDescription{
+		                .location = 2,
+		                .format = vk::Format::eR32G32Sfloat,
+		                .offset = offsetof(Vertex, uv),
+		        },
+		};
+
+		const vk::PipelineVertexInputStateCreateInfo vertexInputState{
+		        .vertexBindingDescriptionCount = 1,
+		        .pVertexBindingDescriptions = &VertexBinding,
+		        .vertexAttributeDescriptionCount = static_cast<u32>(VertexAttributes.size()),
+		        .pVertexAttributeDescriptions = VertexAttributes.data(),
+		};
+		constexpr vk::PipelineInputAssemblyStateCreateInfo InputAssemblyState{
+		        .topology = vk::PrimitiveTopology::eTriangleList,
+		};
+		const std::array shaderStages{
+		        vk::PipelineShaderStageCreateInfo{
+		                .pNext = &shaderModuleCreateInfo,
+		                .stage = vk::ShaderStageFlagBits::eVertex,
+		                .pName = "main",
+		        },
+		        vk::PipelineShaderStageCreateInfo{
+		                .pNext = &shaderModuleCreateInfo,
+		                .stage = vk::ShaderStageFlagBits::eFragment,
+		                .pName = "main",
+		        }
+		};
+		constexpr vk::PipelineViewportStateCreateInfo ViewportState{
+		        .viewportCount = 1,
+		        .scissorCount = 1,
+		};
+		constexpr std::array DynamicStates{
+		        vk::DynamicState::eViewport,
+		        vk::DynamicState::eScissor,
+		};
+		const vk::PipelineDynamicStateCreateInfo dynamicState{
+		        .dynamicStateCount = static_cast<u32>(DynamicStates.size()),
+		        .pDynamicStates = DynamicStates.data(),
+		};
+		constexpr vk::PipelineDepthStencilStateCreateInfo DepthStencilState{
+		        .depthTestEnable = true,
+		        .depthWriteEnable = true,
+		        .depthCompareOp = vk::CompareOp::eLessOrEqual,
+		};
+		const vk::PipelineRenderingCreateInfo renderingCreateInfo{
+		        .colorAttachmentCount = 1,
+		        .pColorAttachmentFormats = &swapChainCreateInfo.imageFormat,
+		        .depthAttachmentFormat = depthFormat,
+		};
+
+		constexpr vk::PipelineColorBlendAttachmentState ColorBlendAttachmentState{
+		        .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+			                  vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
+		};
+		const vk::PipelineColorBlendStateCreateInfo colorBlendState{
+		        .attachmentCount = 1,
+		        .pAttachments = &ColorBlendAttachmentState,
+		};
+		constexpr vk::PipelineRasterizationStateCreateInfo RasterizationState{
+		        .lineWidth = 1.0f,
+		};
+		constexpr vk::PipelineMultisampleStateCreateInfo MultiSampleState{
+		        .rasterizationSamples = vk::SampleCountFlagBits::e1,
+		};
+
+		const vk::raii::Pipeline graphicsPipeline{
+		        device,
+		        nullptr,
+		        vk::GraphicsPipelineCreateInfo{
+		                .pNext = &renderingCreateInfo,
+		                .stageCount = static_cast<u32>(shaderStages.size()),
+		                .pStages = shaderStages.data(),
+		                .pVertexInputState = &vertexInputState,
+		                .pInputAssemblyState = &InputAssemblyState,
+		                .pViewportState = &ViewportState,
+		                .pRasterizationState = &RasterizationState,
+		                .pMultisampleState = &MultiSampleState,
+		                .pDepthStencilState = &DepthStencilState,
+		                .pColorBlendState = &colorBlendState,
+		                .pDynamicState = &dynamicState,
+		                .layout = pipelineLayout,
+		        }
+		};
+
 		// MAIN LOOP
 
-		bool quit{};
-		while (!quit)
+		int extentX{};
+		int extentY{};
+		if (!SDL_GetWindowSizeInPixels(pWindow, &extentX, &extentY))
+			ThrowRuntimeError("SDL_GetWindowSizeInPixels - {}", SDL_GetError());
+		const bool* pKeyStates{SDL_GetKeyboardState(nullptr)};
+		if (!pKeyStates)
+			ThrowRuntimeError("SDL_GetKeyboardState - {}", SDL_GetError());
+
+		glm::vec3 camera{0.0f, 0.0f, -4.0f};
+		glm::vec3 rotate{0.0f};
+
+		Uniform uniform{
+		        {0.0f},
+		        {0.0f},
+		        {0.0f},
+		        {0.0f, 8.0f, 8.0f},
+		        0,
+		};
+
+		u64 lastTick{SDL_GetTicks()};
+		u64 thisTick{};
+
+		for (u32 frameIndex{};; frameIndex = (frameIndex + 1) % MaxFramesInFlight)
 		{
+			std::ignore = device.waitForFences(*fences[frameIndex], true, std::numeric_limits<u64>::max());
+			device.resetFences(*fences[frameIndex]);
+
+			// not handling vk::Result::eTimeout
+			const auto [acquireResult, imageIndex] = swapChain.acquireNextImage(
+			        std::numeric_limits<u64>::max(), *imageAcquiredSemaphores[frameIndex]
+			);
+			if (acquireResult == vk::Result::eErrorOutOfDateKHR)
+			{
+				// TODO
+			}
+			else if (acquireResult == vk::Result::eSuboptimalKHR)
+			{
+				// TODO
+			}
+
+			// update every frame even though it's not strictly necessary
+			uniform.projection = glm::perspective(
+			        glm::radians(45.0f), static_cast<float>(extentX) / extentY, 0.1f, 32.0f
+			);
+			uniform.view = glm::translate(glm::mat4{1.0f}, camera);
+			uniform.model =
+			        glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f}) * glm::mat4_cast(glm::quat{rotate});
+			std::memcpy(uniformAllocationInfos[frameIndex].pMappedData, &uniform, sizeof(Uniform));
+
+			const vk::raii::CommandBuffer& commandBuffer{commandBuffers[frameIndex]};
+			commandBuffer.reset();
+			commandBuffer.begin(
+			        vk::CommandBufferBeginInfo{
+			                .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit,
+			        }
+			);
+
+			const std::array imageWriteBarriers{
+			        vk::ImageMemoryBarrier2{
+			                .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+			                .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+			                .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentRead |
+					                 vk::AccessFlagBits2::eColorAttachmentWrite,
+			                .oldLayout = vk::ImageLayout::eUndefined,
+			                .newLayout = vk::ImageLayout::eAttachmentOptimal,
+			                .image = swapChainImages[imageIndex],
+			                .subresourceRange =
+			                        {
+			                                .aspectMask = vk::ImageAspectFlagBits::eColor,
+			                                .levelCount = 1,
+			                                .layerCount = 1,
+			                        },
+			        },
+			        vk::ImageMemoryBarrier2{
+			                .srcStageMask = vk::PipelineStageFlagBits2::eLateFragmentTests,
+			                .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+			                .dstStageMask = vk::PipelineStageFlagBits2::eLateFragmentTests,
+			                .dstAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+			                .oldLayout = vk::ImageLayout::eUndefined,
+			                .newLayout = vk::ImageLayout::eAttachmentOptimal,
+			                .image = depthImage,
+			                .subresourceRange = {
+			                        .aspectMask = vk::ImageAspectFlagBits::eDepth |
+						              vk::ImageAspectFlagBits::eStencil,
+			                        .levelCount = 1,
+			                        .layerCount = 1,
+			                },
+			        },
+			};
+			commandBuffer.pipelineBarrier2(
+			        vk::DependencyInfo{
+			                .imageMemoryBarrierCount = static_cast<u32>(imageWriteBarriers.size()),
+			                .pImageMemoryBarriers = imageWriteBarriers.data()
+			        }
+			);
+
+			constexpr std::array ClearColor{20 / 255.0f, 20 / 255.0f, 20 / 255.0f, 1.0f};
+			const vk::RenderingAttachmentInfo colorRenderingAttachmentInfo{
+			        .imageView = *swapChainImageViews[imageIndex],
+			        .imageLayout = vk::ImageLayout::eAttachmentOptimal,
+			        .loadOp = vk::AttachmentLoadOp::eClear,
+			        .storeOp = vk::AttachmentStoreOp::eStore,
+			        .clearValue = {
+			                .color = {ClearColor},
+			        },
+			};
+			const vk::RenderingAttachmentInfo depthRenderingAttachmentInfo{
+			        .imageView = *depthImageView,
+			        .imageLayout = vk::ImageLayout::eAttachmentOptimal,
+			        .loadOp = vk::AttachmentLoadOp::eClear,
+			        .storeOp = vk::AttachmentStoreOp::eDontCare,
+			        .clearValue = {
+			                .depthStencil = {1.0f, 0},
+			        },
+			};
+			commandBuffer.beginRendering(
+			        vk::RenderingInfo{
+			                .renderArea =
+			                        {
+			                                .extent =
+			                                        {
+			                                                .width = static_cast<u32>(extentX),
+			                                                .height = static_cast<u32>(extentY),
+			                                        },
+			                        },
+			                .layerCount = 1,
+			                .colorAttachmentCount = 1,
+			                .pColorAttachments = &colorRenderingAttachmentInfo,
+			                .pDepthAttachment = &depthRenderingAttachmentInfo,
+			        }
+			);
+			commandBuffer.setViewport(
+			        0,
+			        vk::Viewport{
+			                .width = static_cast<float>(extentX),
+			                .height = static_cast<float>(extentY),
+			                .minDepth = 0.0f,
+			                .maxDepth = 1.0f,
+			        }
+			);
+			commandBuffer.setScissor(
+			        0,
+			        vk::Rect2D{
+			                .extent = {
+			                        .width = static_cast<u32>(extentX),
+			                        .height = static_cast<u32>(extentY),
+			                },
+			        }
+			);
+			commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *graphicsPipeline);
+			commandBuffer.bindDescriptorSets(
+			        vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, *textureDescriptorSet, nullptr
+			);
+			commandBuffer.bindVertexBuffers(0, cubeBuffer, vk::DeviceSize{0});
+			commandBuffer.bindIndexBuffer(cubeBuffer, CubeVertexSize, vk::IndexType::eUint16);
+			commandBuffer.pushConstants(
+			        pipelineLayout,
+			        vk::ShaderStageFlagBits::eVertex,
+			        0,
+			        sizeof(vk::DeviceAddress),
+			        &uniformDeviceAddresses[frameIndex]
+			);
+			commandBuffer.drawIndexed(static_cast<u32>(CubeIndices.size()), 1, 0, 0, 0);
+			commandBuffer.endRendering();
+
+			const vk::ImageMemoryBarrier2 imagePresentBarrier{
+			        .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+			        .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+			        .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+			        .oldLayout = vk::ImageLayout::eAttachmentOptimal,
+			        .newLayout = vk::ImageLayout::ePresentSrcKHR,
+			        .image = swapChainImages[imageIndex],
+			        .subresourceRange = {
+			                .aspectMask = vk::ImageAspectFlagBits::eColor,
+			                .levelCount = 1,
+			                .layerCount = 1,
+			        },
+			};
+			commandBuffer.pipelineBarrier2(
+			        vk::DependencyInfo{
+			                .imageMemoryBarrierCount = 1,
+			                .pImageMemoryBarriers = &imagePresentBarrier,
+			        }
+			);
+			commandBuffer.end();
+
+			const vk::SemaphoreSubmitInfo imageAcquiredSemaphoreSubmitInfo{
+			        .semaphore = *imageAcquiredSemaphores[frameIndex],
+			        .stageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+			};
+			const vk::CommandBufferSubmitInfo commandBufferSubmitInfo{
+			        .commandBuffer = *commandBuffer,
+			};
+			const vk::SemaphoreSubmitInfo renderCompleteSemaphoreSubmitInfo{
+			        .semaphore = *renderCompleteSemaphores[imageIndex],
+			        .stageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+			};
+			graphicsQueue.submit2(
+			        vk::SubmitInfo2{
+			                .waitSemaphoreInfoCount = 1,
+			                .pWaitSemaphoreInfos = &imageAcquiredSemaphoreSubmitInfo,
+			                .commandBufferInfoCount = 1,
+			                .pCommandBufferInfos = &commandBufferSubmitInfo,
+			                .signalSemaphoreInfoCount = 1,
+			                .pSignalSemaphoreInfos = &renderCompleteSemaphoreSubmitInfo,
+			        },
+			        *fences[frameIndex]
+			);
+			const vk::Result presentResult = graphicsQueue.presentKHR(
+			        vk::PresentInfoKHR{
+			                .waitSemaphoreCount = 1,
+			                .pWaitSemaphores = &*renderCompleteSemaphores[imageIndex],
+			                .swapchainCount = 1,
+			                .pSwapchains = &*swapChain,
+			                .pImageIndices = &imageIndex,
+			        }
+			);
+			if (presentResult == vk::Result::eErrorOutOfDateKHR)
+			{
+				// TODO
+			}
+
+			thisTick = SDL_GetTicks();
+			const float deltaTime{(thisTick - lastTick) / 1000.0f};
+			lastTick = thisTick;
+
+			const float lightMoveBy{80 * deltaTime};
+			if (pKeyStates[SDL_SCANCODE_LEFT])
+				uniform.lightSource.x -= lightMoveBy;
+			if (pKeyStates[SDL_SCANCODE_RIGHT])
+				uniform.lightSource.x += lightMoveBy;
+
+			const float cameraMoveBy{10 * deltaTime};
+			if (pKeyStates[SDL_SCANCODE_W])
+				camera.z += cameraMoveBy;
+			if (pKeyStates[SDL_SCANCODE_S])
+				camera.z -= cameraMoveBy;
+			if (pKeyStates[SDL_SCANCODE_A])
+				camera.x += cameraMoveBy;
+			if (pKeyStates[SDL_SCANCODE_D])
+				camera.x -= cameraMoveBy;
+
 			SDL_Event event{};
 			while (SDL_PollEvent(&event))
 			{
 				if (event.type == SDL_EVENT_QUIT)
 				{
-					quit = true;
-					break;
+					// DISPOSAL
+
+					device.waitIdle();
+
+					SDL_free(pShaderSource);
+					for (const auto&& [image, allocation] :
+					     std::views::zip(textureImages, textureAllocations))
+						vmaDestroyImage(allocator, static_cast<VkImage>(image), allocation);
+					for (const auto&& [buffer, allocation] :
+					     std::views::zip(uniformBuffers, uniformAllocations))
+						vmaDestroyBuffer(allocator, static_cast<VkBuffer>(buffer), allocation);
+					vmaDestroyBuffer(allocator, rawCubeBuffer, cubeAllocation);
+					vmaDestroyImage(allocator, rawDepthImage, depthImageAllocation);
+					vmaDestroyAllocator(allocator);
+					return;
+				}
+				if (event.type == SDL_EVENT_KEY_DOWN)
+				{
+					if (event.key.scancode == SDL_SCANCODE_SPACE)
+					{
+						Log("[I] switched to texture sampler at index {}", uniform.textureVariant);
+						uniform.textureVariant = (uniform.textureVariant + 1) % TexturePaths.size();
+					}
+				}
+				else if (event.type == SDL_EVENT_MOUSE_MOTION)
+				{
+					if (event.button.button == SDL_BUTTON_LEFT)
+					{
+						rotate.x -= event.motion.yrel * deltaTime;
+						rotate.y += event.motion.xrel * deltaTime;
+					}
+				}
+				else if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+				{
+					// TODO
 				}
 			}
 		}
-
-		// DESTRUCTION
-
-		SDL_free(pShaderSource);
-		for (const auto&& [image, allocation] : std::views::zip(textureImages, textureAllocations))
-			vmaDestroyImage(allocator, static_cast<VkImage>(image), allocation);
-		for (const auto&& [buffer, allocation] : std::views::zip(uniformBuffers, uniformAllocations))
-			vmaDestroyBuffer(allocator, static_cast<VkBuffer>(buffer), allocation);
-		vmaDestroyBuffer(allocator, rawCubeBuffer, cubeAllocation);
-		vmaDestroyImage(allocator, rawDepthImage, depthImageAllocation);
-		vmaDestroyAllocator(allocator);
 	}
 
 	void Demo()

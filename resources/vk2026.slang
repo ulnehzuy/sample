@@ -12,7 +12,7 @@ struct VertexOutput
 	float2 uv;
 	float3 lightDirection;
 	float3 viewDirection;
-	uint16_t textureVariant;
+	uint32_t textureVariant;
 };
 
 struct UniformData
@@ -21,7 +21,7 @@ struct UniformData
 	float4x4 view;
 	float4x4 model;
 	float3 lightSource;
-	uint16_t textureVariant;
+	uint32_t textureVariant;
 };
 
 Sampler2D Textures[];
@@ -51,5 +51,10 @@ float4 main(VertexOutput input)
 	const float3 d = max(dot(n, l), 0.0025);
 	const float3 s = pow(max(dot(r, v), 0.0), 16.0) * 0.75;
 
-	return float4(d * Textures[NonUniformResourceIndex(input.textureVariant)].Sample(input.uv).rgb + s, 1.0);
+	const float3 color = Textures[NonUniformResourceIndex(input.textureVariant)].Sample(input.uv).rgb;
+	const float3 ambient = float3(0.1) * color;
+	const float3 diffuse = max(dot(n, l), 0.0) * color;
+	const float3 specular = pow(max(dot(r, v), 0.0), 16.0) * 0.75;
+
+	return float4(ambient + diffuse + specular, 1.0);
 }
