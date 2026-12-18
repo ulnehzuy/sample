@@ -16,7 +16,7 @@ if(SAMPLE_BUILD_GRAPHICS)
 	add_executable(gl7 src/graphics/gl7.cpp)
 	add_executable(gl8 src/graphics/gl8.cpp)
 	add_executable(gl9 src/graphics/gl9.cpp)
-	add_executable(vk2026 EXCLUDE_FROM_ALL src/graphics/vk2026.cpp)
+	add_executable(vk2026 src/graphics/vk2026.cpp)
 
 	target_compile_features(gl1 PRIVATE cxx_std_23)
 	target_compile_features(gl2 PRIVATE cxx_std_23)
